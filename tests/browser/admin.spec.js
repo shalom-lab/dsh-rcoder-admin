@@ -120,9 +120,18 @@ test("connect, filter, code preview, publish, delete confirmation, logout", asyn
       local: localStorage.length,
       session: sessionStorage.length,
     })),
-  ).toEqual({ local: 0, session: 0 });
+  ).toEqual({ local: 1, session: 0 });
+  expect(await page.evaluate(() => localStorage.getItem("cloudflare-rcoder-admin-key"))).toBe("test-only-key");
+  await page.reload();
+  await expect(page.locator(".chart-card")).toHaveCount(1);
+  await expect(page.locator(".connect-form")).toHaveCount(0);
+  page.once("dialog", dialog => dialog.dismiss());
+  await page.getByRole("button", { name: "退出", exact: true }).click();
+  await expect(page.locator(".chart-card")).toHaveCount(1);
+  page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "退出", exact: true }).click();
   await expect(page.locator(".chart-card")).toHaveCount(0);
   await expect(page.getByLabel("Admin Key", { exact: true })).toHaveValue("");
+  expect(await page.evaluate(() => localStorage.getItem("cloudflare-rcoder-admin-key"))).toBeNull();
   expect(errors).toEqual([]);
 });

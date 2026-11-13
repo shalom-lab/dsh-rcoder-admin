@@ -12,7 +12,7 @@
 4. 点击「审核上架」「驳回」「退回待审」修改状态，完成后自动刷新列表。
 5. 删除须二次确认，会同时删除 D1 记录和 R2 图片。删除中断的记录可重试删除。
 
-密钥仅保存在页面内存中，不写入 localStorage、sessionStorage、URL 或仓库。退出或刷新页面即清除。源码公开不影响 Worker 的管理员鉴权。不要将真实密钥写入代码、构建环境或 GitHub Actions Secrets；这个静态站不需要部署密钥。
+密钥在验证成功后保存到当前浏览器的 localStorage，键名为 `cloudflare-rcoder-admin-key`。可在顶部密钥设置框填写，也可事先写入 localStorage；启动会自动读并连接，无需先打开设置。刷新后保留，点击「退出」并确认后清除；鉴权失败也会清除失效密钥。不写入 sessionStorage、URL 或仓库。源码公开不影响 Worker 的管理员鉴权。不要将真实密钥写入代码、构建环境或 GitHub Actions Secrets；这个静态站不需要部署密钥。
 
 ## 接口
 

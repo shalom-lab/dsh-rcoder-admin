@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createAdminClient } from "./api.js";
 
+const KEY_STORAGE = "cloudflare-rcoder-admin-key";
+function readSavedKey() {
+  try { return localStorage.getItem(KEY_STORAGE)?.trim() || ""; }
+  catch { return ""; }
+}
+
 const statuses = {
   all: "全部投稿",
   pending: "待审核",
@@ -256,7 +262,7 @@ function Detail({ item, onClose, onAction, busy, error }) {
 }
 
 export default function App() {
-  const [keyInput, setKeyInput] = useState("");
+  const [keyInput, setKeyInput] = useState(readSavedKey);
   const [connected, setConnected] = useState(false);
   const [items, setItems] = useState([]);
   const [status, setStatus] = useState("all");
@@ -270,7 +276,10 @@ export default function App() {
   const client = useRef(null);
   const operation = useRef(null);
   const keyRef = useRef(null);
-  useEffect(() => () => operation.current?.abort(), []);
+  useEffect(() => {
+    if (readSavedKey()) void load();
+    return () => { operation.current?.abort(); operation.current = null; };
+  }, []);
   const preview = items.find((item) => item.id === previewId);
   const inStatus = useMemo(
     () => items.filter((item) => status === "all" || item.status === status),
@@ -305,6 +314,8 @@ export default function App() {
     setTag("");
     setStatus("all");
     setQuery("");
+    try { localStorage.removeItem(KEY_STORAGE); }
+    catch { setError("浏览器阻止了密钥清除，请在站点设置中清除本网站数据。"); }
   }
   async function load(event) {
     event?.preventDefault();
@@ -324,10 +335,13 @@ export default function App() {
       setItems(rows);
       setConnected(true);
       setKeyInput("");
-      setNotice("已同步全部投稿");
+      if (!connected) {
+        try { localStorage.setItem(KEY_STORAGE, keyInput.trim()); setNotice("已同步全部投稿 · 密钥已保存在当前浏览器"); }
+        catch { setNotice("已连接，但浏览器不允许保存密钥；刷新后需重新输入。"); }
+      } else setNotice("已同步全部投稿");
     } catch (error) {
       if (!controller.signal.aborted) {
-        if (error.status === 403 && connected) logout();
+        if (error.status === 403) logout();
         setError(error.message);
       }
     } finally {
@@ -399,7 +413,7 @@ export default function App() {
           <div className="connection">
             <span className="connected-dot" />
             管理已连接
-            <button className="quiet" onClick={logout} disabled={busy}>
+            <button className="quiet" onClick={() => { if (window.confirm("退出并清除当前浏览器保存的管理密钥？")) logout(); }} disabled={busy}>
               <Icon name="exit" />
               退出
             </button>
@@ -501,9 +515,9 @@ export default function App() {
           <div className="sidebar-note">
             <Icon name="lock" size={14} />
             <span>
-              管理密钥仅在本页使用
+              管理密钥保存在当前浏览器
               <br />
-              退出或刷新即清除
+              刷新自动连接 · 退出可清除
             </span>
           </div>
         </aside>
