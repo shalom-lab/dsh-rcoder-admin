@@ -1,0 +1,52 @@
+# Rcoder 图库管理
+
+独立的 GitHub Pages 管理站，视觉参考 [rplot](https://shalom-lab.github.io/rplot/)。通过 Cloudflare Worker 读取和审核 Rcoder 投稿；D1 是唯一数据源，R2 保存图片。
+
+站点：https://shalom-lab.github.io/dsh-rcoder-admin/
+
+## 使用
+
+1. 打开页面，填写 Worker 的 `ADMIN_SECRET`（Admin Key），点击「连接管理」。无需 GitHub Token 或 Cloudflare API Token。
+2. 按待审核 / 已发布 / 已驳回、分类、标签和关键词浏览。
+3. 点击图片，查看大图和完整 R 代码，可复制或下载 `.R` 文件。
+4. 点击「审核上架」「驳回」「退回待审」修改状态，完成后自动刷新列表。
+5. 删除须二次确认，会同时删除 D1 记录和 R2 图片。删除中断的记录可重试删除。
+
+密钥仅保存在页面内存中，不写入 localStorage、sessionStorage、URL 或仓库。退出或刷新页面即清除。源码公开不影响 Worker 的管理员鉴权。不要将真实密钥写入代码、构建环境或 GitHub Actions Secrets；这个静态站不需要部署密钥。
+
+## 接口
+
+固定网关：`https://rcoder-chart-library.shalom-lab.workers.dev`，定义在 `src/api.js`。
+
+| 功能 | 请求 | 参数 |
+| --- | --- | --- |
+| 全部投稿 | GET `/admin/list?limit=100&cursor=…` | 自动读取全部分页，包含完整 R 代码 |
+| 审核状态 | POST `/admin/update` | `{id, status}`，pending / published / rejected |
+| 永久删除 | POST `/admin/delete` | `{id}` |
+
+以上请求携带 `X-Admin-Key`。不直接调用 Cloudflare 管理 API，也不直接连接 D1 / R2。当前 Worker 仅支持修改状态，尚不支持编辑标题、分类、标签、R 代码或替换图片。
+
+Worker `ALLOWED_ORIGINS` 已包含 `https://shalom-lab.github.io`。本地联调时需额外放行开发地址 `http://127.0.0.1:5174`；不要使用 `*` 代替管理员来源配置。浏览器显示图片不要求 R2 CORS；本页用打开原图链接，不跨域读取图片二进制。
+
+## 开发与验证
+
+Node.js 22：
+
+```sh
+npm ci
+npm run dev
+npm test
+npm run build
+npx playwright install chromium
+npm run test:ui
+```
+
+本地地址：`http://127.0.0.1:5174/dsh-rcoder-admin/`。浏览器测试拦截 API 并使用测试数据，不连接真实数据库、不读取真实密钥、不修改线上投稿。
+
+React + Vite；无运行时 CDN 依赖。样式使用 rplot 暖米色与珊瑚色体系，桌面左侧导航 + 瀑布流卡片，移动端导航横排。
+
+## 部署
+
+仓库 Settings → Pages → Source 设为 GitHub Actions。推送 `main` 后，工作流执行测试、构建并发布 `dist`。Vite base 固定为 `/dsh-rcoder-admin/`，同时生成 `admin.html` 和 `404.html` 入口。修改仓库名时同步修改 base。
+
+连接 403：检查 Admin Key 与 Worker 来源白名单；网络错误：检查 Worker 可达性。修改请求超时不会自动重试，请先刷新核对实际状态，避免重复操作。

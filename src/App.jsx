@@ -1,0 +1,126 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createAdminClient } from './api.js'
+
+const statuses = { all: '全部投稿', pending: '待审核', published: '已发布', rejected: '已驳回' }
+const paths = {
+  grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  search: 'M21 21l-5-5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
+  refresh: 'M20 7a9 9 0 1 0 1 8 M20 2v5h-5',
+  lock: 'M5 10h14v11H5z M8 10V6a4 4 0 0 1 8 0v4',
+  exit: 'M9 3H4v18h5 M10 12h11 M17 8l4 4-4 4',
+  close: 'M6 6l12 12 M6 18L18 6',
+  check: 'M5 12l4 4L19 6',
+  clock: 'M12 8v5l3 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
+  trash: 'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
+  code: 'M8 6l-6 6 6 6 M16 6l6 6-6 6 M14 3l-4 18',
+  image: 'M3 3h18v18H3z M3 17l6-6 4 4 3-3 5 5 M8 7h.01',
+  download: 'M12 3v12 M7 10l5 5 5-5 M4 17v4h16v-4',
+}
+function Icon({ name, size = 18 }) { return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name] || paths.grid} /></svg> }
+function Badge({ item }) { return <span className={`badge ${item.delete_pending ? 'deleting' : item.status}`}>{item.delete_pending ? '删除待重试' : statuses[item.status]}</span> }
+function dateLabel(value) { const date = new Date(String(value || '').replace(' ', 'T') + (/Z|[+-]\d\d:\d\d$/.test(value || '') ? '' : 'Z')); return Number.isNaN(date.getTime()) ? '时间未知' : date.toLocaleString('zh-CN', { hour12: false }) }
+
+function ChartImage({ item, large = false }) {
+  const [failed, setFailed] = useState(false)
+  return failed || !item.r2_url ? <div className="image-error"><Icon name="image" size={30} /><span>图片暂时无法加载</span></div> : <img src={item.r2_url} alt={item.title || `投稿 #${item.id}`} className={large ? 'large-image' : ''} loading={large ? 'eager' : 'lazy'} draggable="false" onError={() => setFailed(true)} />
+}
+
+function Detail({ item, onClose, onAction, busy, error }) {
+  const ref = useRef(null)
+  const [tab, setTab] = useState('image')
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [copied, setCopied] = useState('')
+  useEffect(() => { ref.current.showModal() }, [])
+  function downloadCode() {
+    const url = URL.createObjectURL(new Blob([item.r_code], { type: 'text/plain;charset=utf-8' }))
+    const link = document.createElement('a'); link.href = url; link.download = `chart-${item.id}.R`; link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  return <dialog ref={ref} className="detail" aria-label="投稿详情" onCancel={event => { event.preventDefault(); if (!busy) onClose() }} onClick={event => { if (event.target === event.currentTarget && !busy) onClose() }}>
+    <div className="detail-shell">
+      <header className="detail-header"><div><div className="eyebrow">投稿 #{item.id} <Badge item={item} /></div><h2>{item.title || '未命名作品'}</h2><p>{item.category || '未分类'}{item.tags.length ? ' · ' + item.tags.join(' · ') : ''}</p></div><button className="icon-button" aria-label="关闭详情" onClick={onClose} disabled={busy}><Icon name="close" /></button></header>
+      <div className="detail-toolbar"><div className="segmented" role="tablist" aria-label="预览内容"><button role="tab" aria-selected={tab === 'image'} onClick={() => setTab('image')}><Icon name="image" />图片</button><button role="tab" aria-selected={tab === 'code'} onClick={() => setTab('code')}><Icon name="code" />R 代码</button></div><div className="toolbar-actions">{tab === 'code' ? <><button onClick={async () => { try { await navigator.clipboard.writeText(item.r_code); setCopied('已复制') } catch { setCopied('复制失败，可手动选择代码') } }}>{copied || '复制代码'}</button><button onClick={downloadCode}><Icon name="download" />下载 .R</button></> : item.r2_url ? <a className="button" href={item.r2_url} target="_blank" rel="noreferrer">打开原图 ↗</a> : null}</div></div>
+      <div className={`detail-body ${tab}`} role="tabpanel">{tab === 'image' ? <ChartImage item={item} large /> : <pre><code>{item.r_code || '# 暂无 R 代码'}</code></pre>}</div>
+      {error && <div className="alert error" role="alert">{error}</div>}
+      <div className="submission-meta"><span>投稿人：{item.submitter || '匿名'}</span><span>{dateLabel(item.create_at)}</span></div>
+      {confirmDelete ? <div className="delete-confirm" role="alert"><div><strong>永久删除这份投稿？</strong><p>图片和 R 代码记录将一并删除，无法撤销。</p></div><button disabled={busy} onClick={() => setConfirmDelete(false)}>取消</button><button className="danger solid" disabled={busy} onClick={() => onAction(item, 'delete')}>{busy ? '正在删除…' : '确认永久删除'}</button></div> : <footer className="detail-footer"><button className="danger" disabled={busy} onClick={() => setConfirmDelete(true)}><Icon name="trash" />{item.delete_pending ? '重试删除' : '删除'}</button><span className="spacer" /><button disabled={busy || item.delete_pending || item.status === 'pending'} onClick={() => onAction(item, 'pending')}>退回待审</button><button disabled={busy || item.delete_pending || item.status === 'rejected'} onClick={() => onAction(item, 'rejected')}>驳回</button><button className="primary" disabled={busy || item.delete_pending || item.status === 'published'} onClick={() => onAction(item, 'published')}><Icon name="check" />{busy ? '处理中…' : '审核上架'}</button></footer>}
+    </div>
+  </dialog>
+}
+
+export default function App() {
+  const [keyInput, setKeyInput] = useState('')
+  const [connected, setConnected] = useState(false)
+  const [items, setItems] = useState([])
+  const [status, setStatus] = useState('all')
+  const [category, setCategory] = useState('')
+  const [tag, setTag] = useState('')
+  const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [previewId, setPreviewId] = useState(null)
+  const client = useRef(null)
+  const operation = useRef(null)
+  const keyRef = useRef(null)
+  useEffect(() => () => operation.current?.abort(), [])
+  const preview = items.find(item => item.id === previewId)
+  const inStatus = useMemo(() => items.filter(item => status === 'all' || item.status === status), [items, status])
+  const categories = [...new Set(inStatus.map(item => item.category || '未分类'))].sort()
+  const inCategory = inStatus.filter(item => !category || (item.category || '未分类') === category)
+  const tags = [...new Set(inCategory.flatMap(item => item.tags))].sort()
+  const visible = inCategory.filter(item => (!tag || item.tags.includes(tag)) && `${item.title} ${item.tags.join(' ')} ${item.category} ${item.submitter || ''} ${item.id}`.toLowerCase().includes(query.trim().toLowerCase()))
+  function logout() {
+    operation.current?.abort(); operation.current = null; client.current = null
+    setConnected(false); setItems([]); setKeyInput(''); setPreviewId(null); setBusy(false); setError(''); setNotice(''); setCategory(''); setTag(''); setStatus('all'); setQuery('')
+  }
+  async function load(event) {
+    event?.preventDefault()
+    if (operation.current) return
+    const controller = new AbortController(); operation.current = controller
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const nextClient = connected ? client.current : createAdminClient(keyInput)
+      const rows = await nextClient.list(controller.signal)
+      if (controller.signal.aborted) return
+      client.current = nextClient; setItems(rows); setConnected(true); setKeyInput(''); setNotice('已同步全部投稿')
+    } catch (error) {
+      if (!controller.signal.aborted) { if (error.status === 403 && connected) logout(); setError(error.message) }
+    } finally {
+      if (operation.current === controller) { operation.current = null; setBusy(false) }
+    }
+  }
+  async function act(item, action) {
+    if (operation.current || !client.current) return
+    const controller = new AbortController(); operation.current = controller
+    setBusy(true); setError(''); setNotice('')
+    let changed = false
+    try {
+      if (action === 'delete') await client.current.remove(item.id, controller.signal)
+      else await client.current.update(item.id, action, controller.signal)
+      changed = true
+      if (controller.signal.aborted) return
+      setItems(rows => action === 'delete' ? rows.filter(row => row.id !== item.id) : rows.map(row => row.id === item.id ? { ...row, status: action } : row))
+      if (action === 'delete') setPreviewId(null)
+      const rows = await client.current.list(controller.signal)
+      if (!controller.signal.aborted) { setItems(rows); setNotice(action === 'delete' ? '已删除投稿及图片' : `已更新为${statuses[action]}`) }
+    } catch (error) {
+      if (!controller.signal.aborted) { if (error.status === 403) logout(); setError(changed ? '操作已成功，但列表刷新失败。请点击刷新重新同步。' : error.message) }
+    } finally {
+      if (operation.current === controller) { operation.current = null; setBusy(false) }
+    }
+  }
+  return <div className="app">
+    <header className="topbar"><a className="brand" href="./"><span className="brand-mark">R<span>·</span></span><span>Rcoder <small>图库管理</small></span></a>
+      {connected ? <div className="connection"><span className="connected-dot" />管理已连接<button className="quiet" onClick={logout} disabled={busy}><Icon name="exit" />退出</button></div> : <form className="connect-form" onSubmit={load}><Icon name="lock" /><input ref={keyRef} type="password" autoComplete="off" aria-label="Admin Key" placeholder="输入 Admin Key" value={keyInput} onChange={event => setKeyInput(event.target.value)} disabled={busy} /><button type="submit" className="primary" disabled={busy || !keyInput.trim()}>{busy ? '连接中…' : '连接管理'}</button></form>}
+    </header>
+    <div className="workspace"><aside className="sidebar"><div className="nav-label">浏览投稿</div><nav aria-label="审核状态">{Object.entries(statuses).map(([value, label]) => <button key={value} className={`nav-item ${status === value ? 'active' : ''}`} onClick={() => { setStatus(value); setCategory(''); setTag('') }}><span><Icon name={value === 'all' ? 'grid' : value === 'pending' ? 'clock' : value === 'published' ? 'check' : 'close'} />{label}</span><small>{connected ? (value === 'all' ? items : items.filter(item => item.status === value)).length : '—'}</small></button>)}</nav>
+      <div className="nav-label category-label">分类</div><nav aria-label="图表分类"><button className={`nav-item ${!category ? 'category-active' : ''}`} onClick={() => { setCategory(''); setTag('') }}><span>全部分类</span><small>{connected ? inStatus.length : '—'}</small></button>{categories.map(value => <button key={value} className={`nav-item ${category === value ? 'category-active' : ''}`} onClick={() => { setCategory(value); setTag('') }}><span>{value}</span><small>{inStatus.filter(item => (item.category || '未分类') === value).length}</small></button>)}</nav><div className="sidebar-note"><Icon name="lock" size={14} /><span>管理密钥仅在本页使用<br />退出或刷新即清除</span></div></aside>
+      <main><div className="page-heading"><div><div className="eyebrow">RCODER COLLECTION</div><h1>{category || statuses[status]}</h1><p>{connected ? `${visible.length} 份投稿 · 浏览图表，审核后即可公开分享` : '为好图留一个位置。连接后开始审核与整理。'}</p></div><button disabled={!connected || busy} onClick={load}><Icon name="refresh" />{busy ? '同步中…' : '刷新'}</button></div>
+        {error ? <div className="alert error" role="alert">{error}</div> : notice ? <div className="notice" role="status"><Icon name="check" size={14} />{notice}</div> : null}
+        <div className="filters"><label className="search"><Icon name="search" /><input type="search" placeholder="搜索标题、标签或投稿人" aria-label="搜索投稿" value={query} onChange={event => setQuery(event.target.value)} disabled={!connected} /></label><div className="tags"><button className={!tag ? 'selected' : ''} onClick={() => setTag('')}>全部标签</button>{tags.map(value => <button key={value} className={tag === value ? 'selected' : ''} onClick={() => setTag(value)}>{value}</button>)}</div></div>
+        {!connected ? <section className="empty"><div className="empty-art"><Icon name="lock" size={32} /></div><h2>{busy ? '正在连接图库' : '管理你的图表收藏'}</h2><p>输入管理密钥，查看全部投稿与完整 R 代码。<br />审核通过的作品，会同步展示在插件图库。</p><button onClick={() => keyRef.current?.focus()} disabled={busy}>填写管理密钥</button><span className="empty-footnote">使用 Worker 的 ADMIN_SECRET，无需 GitHub Token</span></section> : busy && !items.length ? <section className="empty" role="status"><div className="spinner" /><p>正在读取全部投稿…</p></section> : !visible.length ? <section className="empty"><div className="empty-art"><Icon name="image" size={32} /></div><h2>{items.length ? '没有匹配的投稿' : '第一份作品，正在路上'}</h2><p>{items.length ? '试试其他状态、分类或关键词。' : '在 Rcoder 插件中打开作品，点击上传。投稿后就能在这里审核。'}</p>{items.length > 0 && <button onClick={() => { setStatus('all'); setCategory(''); setTag(''); setQuery('') }}>清除筛选</button>}</section> : <div className="gallery">{visible.map(item => <article className="chart-card" key={item.id}><button className="card-open" onClick={() => setPreviewId(item.id)} aria-label={`查看 ${item.title || `投稿 #${item.id}`}`}><div className="card-image"><ChartImage item={item} /><div className="card-badge"><Badge item={item} /></div></div><div className="card-caption"><h2 title={item.title}>{item.title || '未命名作品'}</h2><p title={[item.category || '未分类', ...item.tags].join(' · ')}>{[item.category || '未分类', ...item.tags].join(' · ')}</p></div></button><div className="card-footer"><span>#{item.id} · {item.submitter || '匿名'}</span><button className="text-button" onClick={() => setPreviewId(item.id)}>查看详情 ↗</button></div></article>)}</div>}
+      </main></div>
+    {preview && <Detail key={preview.id} item={preview} onClose={() => setPreviewId(null)} onAction={act} busy={busy} error={error} />}
+  </div>
+}
