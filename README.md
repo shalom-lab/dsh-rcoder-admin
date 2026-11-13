@@ -18,11 +18,11 @@
 
 固定网关：`https://rcoder-chart-library.shalom-lab.workers.dev`，定义在 `src/api.js`。
 
-| 功能 | 请求 | 参数 |
-| --- | --- | --- |
-| 全部投稿 | GET `/admin/list?limit=100&cursor=…` | 自动读取全部分页，包含完整 R 代码 |
-| 审核状态 | POST `/admin/update` | `{id, status}`，pending / published / rejected |
-| 永久删除 | POST `/admin/delete` | `{id}` |
+| 功能     | 请求                                 | 参数                                           |
+| -------- | ------------------------------------ | ---------------------------------------------- |
+| 全部投稿 | GET `/admin/list?limit=100&cursor=…` | 自动读取全部分页，包含完整 R 代码              |
+| 审核状态 | POST `/admin/update`                 | `{id, status}`，pending / published / rejected |
+| 永久删除 | POST `/admin/delete`                 | `{id}`                                         |
 
 以上请求携带 `X-Admin-Key`。不直接调用 Cloudflare 管理 API，也不直接连接 D1 / R2。当前 Worker 仅支持修改状态，尚不支持编辑标题、分类、标签、R 代码或替换图片。
 
