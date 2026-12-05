@@ -403,7 +403,7 @@ export default function App() {
       <header className="topbar">
         <a className="brand" href="./">
           <span className="brand-mark">
-            R<span>·</span>
+            R
           </span>
           <span>
             Rcoder <small>图库管理</small>

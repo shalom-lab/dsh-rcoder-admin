@@ -123,11 +123,6 @@ input:focus-visible {
   font-size: 28px;
   line-height: 1;
 }
-.brand-mark span {
-  position: absolute;
-  right: 4px;
-  bottom: 4px;
-}
 .brand small {
   font-size: 12px;
   color: var(--muted);
