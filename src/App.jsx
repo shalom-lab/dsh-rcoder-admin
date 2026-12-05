@@ -198,7 +198,7 @@ function Detail({ item, onClose, onAction, busy, error }) {
         )}
         <div className="submission-meta">
           <span>投稿人：{item.submitter || "匿名"}</span>
-          {item.model && <span>生成模型：{item.model}</span>}
+          {item.model && <span>生成模型：{item.model.split('/').map(part => part.trim()).filter(Boolean).pop()}</span>}
           <span>{dateLabel(item.create_at)}</span>
         </div>
         {confirmDelete ? (
@@ -655,7 +655,7 @@ export default function App() {
                   </button>
                   <div className="card-footer">
                     <span>
-                      #{item.id} · {item.submitter || "匿名"}{item.model ? ` · ${item.model}` : ""}
+                      #{item.id} · {item.submitter || "匿名"}{item.model ? ` · ${item.model.split('/').map(part => part.trim()).filter(Boolean).pop()}` : ""}
                     </span>
                     <button
                       className="text-button"
