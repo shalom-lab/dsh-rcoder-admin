@@ -870,3 +870,6 @@ p {
 .key-control input {flex:1;font-family:monospace;}
 .key-control button {flex-shrink:0;}
 @media(max-width:600px){.metadata-form{grid-template-columns:1fr;}.metadata-editor summary span{display:none;}.editor-actions{flex-wrap:wrap;}}
+
+.settings-actions {flex-wrap:wrap;}
+@media(max-width:480px){.settings-actions>.danger{width:100%;}.settings-actions>.spacer{display:none;}}

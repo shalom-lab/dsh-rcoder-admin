@@ -10,6 +10,7 @@ test('connection settings and styled metadata editing', async ({page}) => {
  await page.goto('./');
  await page.getByLabel('Admin Key',{exact:true}).fill('first-key');
  await page.getByRole('button',{name:'连接管理'}).click();
+ await expect(page.getByRole('button',{name:'退出',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'设置',exact:true}).click();
  const settings=page.getByRole('dialog',{name:'连接设置'});
  await expect(settings.getByLabel('Worker API')).toHaveValue('https://rcoder-chart-library.shalom-lab.workers.dev');
@@ -37,4 +38,20 @@ test('connection settings and styled metadata editing', async ({page}) => {
  await detail.screenshot({path:'test-results/metadata-editor.png'});
  await page.setViewportSize({width:390,height:844});
  expect(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+});
+
+test('saving an empty key disconnects only after confirmation', async ({page}) => {
+ await page.addInitScript(()=>localStorage.setItem('cloudflare-rcoder-admin-key','test-key'));
+ await page.route('https://rcoder-chart-library.shalom-lab.workers.dev/**', route=>route.fulfill({json:{ok:true,items:[],next_cursor:null}}));
+ await page.goto('./');
+ await page.getByRole('button',{name:'设置',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'连接设置'});
+ await dialog.getByLabel('Admin Key',{exact:true}).fill('');
+ page.once('dialog', d=>d.dismiss());
+ await dialog.getByRole('button',{name:'清除并断开',exact:true}).click();
+ expect(await page.evaluate(()=>localStorage.getItem('cloudflare-rcoder-admin-key'))).toBe('test-key');
+ page.once('dialog', d=>d.accept());
+ await dialog.getByRole('button',{name:'清除并断开',exact:true}).click();
+ await expect(page.getByRole('button',{name:'连接管理',exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>localStorage.getItem('cloudflare-rcoder-admin-key'))).toBeNull();
 });

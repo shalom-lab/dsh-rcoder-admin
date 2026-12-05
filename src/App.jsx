@@ -81,18 +81,18 @@ function ChartImage({ item, large = false }) {
   );
 }
 
-function ConnectionSettings({ currentKey, busy, error, onSave, onClose }) {
+function ConnectionSettings({ currentKey, busy, error, onSave, onClose, onDisconnect }) {
   const ref = useRef(null);
   const [draft, setDraft] = useState(currentKey);
   const [visible, setVisible] = useState(false);
   useEffect(() => {ref.current.showModal();}, []);
   return <dialog ref={ref} className="settings-dialog" aria-label="连接设置" onCancel={e => {e.preventDefault(); if (!busy) onClose();}}>
     <div className="settings-heading"><div><h2>连接设置</h2><p>查看当前连接，或更换管理密钥。</p></div><button className="icon-button" aria-label="关闭设置" disabled={busy} onClick={onClose}><Icon name="close"/></button></div>
-    <form className="settings-form" onSubmit={async e => {e.preventDefault(); if (await onSave(draft)) onClose();}}>
+    <form className="settings-form" onSubmit={async e => {e.preventDefault(); if (!draft.trim()) {onDisconnect(); return;} if (await onSave(draft)) onClose();}}>
       <label className="editor-field"><span>Worker API</span><input aria-label="Worker API" value={API_URL} readOnly/><small>当前图库使用的服务地址</small></label>
       <label className="editor-field"><span>Admin Key</span><div className="key-control"><input aria-label="Admin Key" type={visible ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={draft} disabled={busy} onChange={e => setDraft(e.target.value)}/><button type="button" aria-pressed={visible} onClick={() => setVisible(v => !v)}>{visible ? '隐藏' : '显示'}</button></div><small>{readSavedKey() ? '已保存在当前浏览器，刷新后自动连接。' : '仅本次连接使用，尚未保存在浏览器。'}</small></label>
       {error && <div role="alert" className="alert error">{error}</div>}
-      <div className="editor-actions"><button type="button" disabled={busy} onClick={onClose}>取消</button><button className="primary" disabled={busy || !draft.trim()}>{busy ? '验证连接中…' : '验证并保存'}</button></div>
+      <div className="editor-actions settings-actions"><button type="button" className="danger" disabled={busy} onClick={onDisconnect}>断开并清除密钥</button><span className="spacer"/><button type="button" disabled={busy} onClick={onClose}>取消</button><button className="primary" disabled={busy}>{busy ? '验证连接中…' : draft.trim() ? '验证并保存' : '清除并断开'}</button></div>
     </form>
   </dialog>;
 }
@@ -461,10 +461,7 @@ export default function App() {
             <span className="connected-dot" />
             管理已连接
             <button className="quiet" onClick={() => {setError(''); setSettingsOpen(true);}} disabled={busy}><Icon name="settings"/>设置</button>
-            <button className="quiet" onClick={() => { if (window.confirm("退出并清除当前浏览器保存的管理密钥？")) logout(); }} disabled={busy}>
-              <Icon name="exit" />
-              退出
-            </button>
+
           </div>
         ) : (
           <form className="connect-form" onSubmit={load}>
@@ -565,7 +562,7 @@ export default function App() {
             <span>
               管理密钥保存在当前浏览器
               <br />
-              刷新自动连接 · 退出可清除
+              刷新自动连接 · 在设置中清除
             </span>
           </div>
         </aside>
@@ -717,7 +714,7 @@ export default function App() {
           )}
         </main>
       </div>
-      {settingsOpen && <ConnectionSettings currentKey={activeKey || readSavedKey()} busy={busy} error={error} onClose={() => setSettingsOpen(false)} onSave={key => load(null, key)}/> }
+      {settingsOpen && <ConnectionSettings currentKey={activeKey || readSavedKey()} busy={busy} error={error} onClose={() => setSettingsOpen(false)} onSave={key => load(null, key)} onDisconnect={() => {if (window.confirm("断开管理连接并清除当前浏览器保存的密钥？投稿数据不受影响。")) logout();}}/> }
       {preview && (
         <Detail
           key={preview.id}
