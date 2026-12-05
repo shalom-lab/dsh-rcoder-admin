@@ -81,6 +81,8 @@ function ChartImage({ item, large = false }) {
 }
 
 function Detail({ item, onClose, onAction, busy, error }) {
+  const [draft, setDraft] = useState({title: item.title, category: item.category, tags: item.tags.join(', ')});
+  const [editError, setEditError] = useState('');
   const ref = useRef(null);
   const [tab, setTab] = useState("image");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -196,6 +198,22 @@ function Detail({ item, onClose, onAction, busy, error }) {
             {error}
           </div>
         )}
+        <details style={{padding: '12px 20px'}}>
+          <summary style={{cursor: 'pointer'}}>编辑投稿信息</summary>
+          <form style={{display: 'grid', gap: 10, marginTop: 12}} onSubmit={event => {
+            event.preventDefault();
+            const tags = [...new Set(draft.tags.split(/[,，;；\n]/).map(tag => tag.trim()).filter(Boolean))];
+            if (!draft.title.trim() || draft.title.trim().length > 10 || !draft.category.trim() || tags.length > 3 || tags.some(tag => tag.length > 40)) {setEditError('标题最多 10 字，分类不能为空，标签最多 3 个、每个最多 40 字。');return;}
+            setEditError('');
+            onAction(item, {title: draft.title.trim(), category: draft.category.trim(), tags});
+          }}>
+            <label>标题（最多 10 字）<input value={draft.title} maxLength={10} required disabled={busy} onChange={e => setDraft({...draft, title: e.target.value})}/></label>
+            <label>分类<input value={draft.category} maxLength={40} required disabled={busy} onChange={e => setDraft({...draft, category: e.target.value})}/></label>
+            <label>标签（最多 3 个，逗号分隔）<input value={draft.tags} disabled={busy} onChange={e => setDraft({...draft, tags: e.target.value})}/></label>
+            {editError && <span role="alert">{editError}</span>}
+            <button type="submit" disabled={busy || item.delete_pending}>{busy ? '正在保存…' : '保存修改'}</button>
+          </form>
+        </details>
         <div className="submission-meta">
           <span>投稿人：{item.submitter || "匿名"}</span>
           {item.model && <span>生成模型：{item.model.split('/').map(part => part.trim()).filter(Boolean).pop()}</span>}
@@ -363,6 +381,7 @@ export default function App() {
     try {
       if (action === "delete")
         await client.current.remove(item.id, controller.signal);
+      else if (typeof action === 'object') await client.current.edit(item.id, action, controller.signal);
       else await client.current.update(item.id, action, controller.signal);
       changed = true;
       if (controller.signal.aborted) return;
@@ -370,7 +389,7 @@ export default function App() {
         action === "delete"
           ? rows.filter((row) => row.id !== item.id)
           : rows.map((row) =>
-              row.id === item.id ? { ...row, status: action } : row,
+              row.id === item.id ? { ...row, ...(typeof action === 'object' ? action : {status: action}) } : row,
             ),
       );
       if (action === "delete") setPreviewId(null);
@@ -380,7 +399,7 @@ export default function App() {
         setNotice(
           action === "delete"
             ? "已删除投稿及图片"
-            : `已更新为${statuses[action]}`,
+            : typeof action === 'object' ? '投稿信息已保存' : `已更新为${statuses[action]}`,
         );
       }
     } catch (error) {

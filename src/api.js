@@ -103,6 +103,9 @@ export function createAdminClient(key, fetcher = fetch) {
         throw new ApiError("审核参数无效");
       return request("/admin/update", { body: { id, status }, signal });
     },
+    edit(id, fields, signal) {
+      return request('/admin/update', { body: { id, ...fields }, signal });
+    },
     remove(id, signal) {
       if (!Number.isSafeInteger(id) || id < 1)
         throw new ApiError("投稿编号无效");
