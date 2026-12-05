@@ -50,3 +50,5 @@ React + Vite；无运行时 CDN 依赖。样式使用 rplot 暖米色与珊瑚�
 仓库 Settings → Pages → Source 设为 GitHub Actions。推送 `main` 后，工作流执行测试、构建并发布 `dist`。Vite base 固定为 `/dsh-rcoder-admin/`，同时生成 `admin.html` 和 `404.html` 入口。修改仓库名时同步修改 base。
 
 连接 403：检查 Admin Key 与 Worker 来源白名单；网络错误：检查 Worker 可达性。修改请求超时不会自动重试，请先刷新核对实际状态，避免重复操作。
+
+连接后可从右上角「设置」查看 Worker API 地址与密钥保存状态，Admin Key 默认隐藏，可显示或修改。新密钥验证成功后才替换当前连接与本地保存值；验证失败保留旧配置。投稿详情的编辑表单提供字数提示、重置及保存状态。

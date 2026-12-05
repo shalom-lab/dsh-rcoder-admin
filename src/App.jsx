@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createAdminClient } from "./api.js";
+import { API_URL, createAdminClient } from "./api.js";
 
 const KEY_STORAGE = "cloudflare-rcoder-admin-key";
 function readSavedKey() {
@@ -25,6 +25,7 @@ const paths = {
   trash: "M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7",
   code: "M8 6l-6 6 6 6 M16 6l6 6-6 6 M14 3l-4 18",
   image: "M3 3h18v18H3z M3 17l6-6 4 4 3-3 5 5 M8 7h.01",
+  settings: "M4 7h5m4 0h7 M4 17h9m4 0h3 M11 5a2 2 0 1 0 0 4 2 2 0 1 0 0-4 M15 15a2 2 0 1 0 0 4 2 2 0 1 0 0-4",
   download: "M12 3v12 M7 10l5 5 5-5 M4 17v4h16v-4",
 };
 function Icon({ name, size = 18 }) {
@@ -80,9 +81,29 @@ function ChartImage({ item, large = false }) {
   );
 }
 
+function ConnectionSettings({ currentKey, busy, error, onSave, onClose }) {
+  const ref = useRef(null);
+  const [draft, setDraft] = useState(currentKey);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {ref.current.showModal();}, []);
+  return <dialog ref={ref} className="settings-dialog" aria-label="连接设置" onCancel={e => {e.preventDefault(); if (!busy) onClose();}}>
+    <div className="settings-heading"><div><h2>连接设置</h2><p>查看当前连接，或更换管理密钥。</p></div><button className="icon-button" aria-label="关闭设置" disabled={busy} onClick={onClose}><Icon name="close"/></button></div>
+    <form className="settings-form" onSubmit={async e => {e.preventDefault(); if (await onSave(draft)) onClose();}}>
+      <label className="editor-field"><span>Worker API</span><input aria-label="Worker API" value={API_URL} readOnly/><small>当前图库使用的服务地址</small></label>
+      <label className="editor-field"><span>Admin Key</span><div className="key-control"><input aria-label="Admin Key" type={visible ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={draft} disabled={busy} onChange={e => setDraft(e.target.value)}/><button type="button" aria-pressed={visible} onClick={() => setVisible(v => !v)}>{visible ? '隐藏' : '显示'}</button></div><small>{readSavedKey() ? '已保存在当前浏览器，刷新后自动连接。' : '仅本次连接使用，尚未保存在浏览器。'}</small></label>
+      {error && <div role="alert" className="alert error">{error}</div>}
+      <div className="editor-actions"><button type="button" disabled={busy} onClick={onClose}>取消</button><button className="primary" disabled={busy || !draft.trim()}>{busy ? '验证连接中…' : '验证并保存'}</button></div>
+    </form>
+  </dialog>;
+}
+
 function Detail({ item, onClose, onAction, busy, error }) {
   const [draft, setDraft] = useState({title: item.title, category: item.category, tags: item.tags.join(', ')});
   const [editError, setEditError] = useState('');
+  useEffect(() => {setDraft({title: item.title, category: item.category, tags: item.tags.join(', ')});}, [item]);
+  const draftTags = [...new Set(draft.tags.split(/[,，;；\n]/).map(tag => tag.trim()).filter(Boolean))];
+  const unchanged = draft.title.trim() === item.title && draft.category.trim() === item.category && JSON.stringify(draftTags) === JSON.stringify(item.tags);
+
   const ref = useRef(null);
   const [tab, setTab] = useState("image");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -198,20 +219,20 @@ function Detail({ item, onClose, onAction, busy, error }) {
             {error}
           </div>
         )}
-        <details style={{padding: '12px 20px'}}>
-          <summary style={{cursor: 'pointer'}}>编辑投稿信息</summary>
-          <form style={{display: 'grid', gap: 10, marginTop: 12}} onSubmit={event => {
+        <details className="metadata-editor">
+          <summary>编辑投稿信息<span>标题、分类与标签</span></summary>
+          <form className="metadata-form" onSubmit={event => {
             event.preventDefault();
             const tags = [...new Set(draft.tags.split(/[,，;；\n]/).map(tag => tag.trim()).filter(Boolean))];
             if (!draft.title.trim() || draft.title.trim().length > 10 || !draft.category.trim() || tags.length > 3 || tags.some(tag => tag.length > 40)) {setEditError('标题最多 10 字，分类不能为空，标签最多 3 个、每个最多 40 字。');return;}
             setEditError('');
             onAction(item, {title: draft.title.trim(), category: draft.category.trim(), tags});
           }}>
-            <label>标题（最多 10 字）<input value={draft.title} maxLength={10} required disabled={busy} onChange={e => setDraft({...draft, title: e.target.value})}/></label>
-            <label>分类<input value={draft.category} maxLength={40} required disabled={busy} onChange={e => setDraft({...draft, category: e.target.value})}/></label>
-            <label>标签（最多 3 个，逗号分隔）<input value={draft.tags} disabled={busy} onChange={e => setDraft({...draft, tags: e.target.value})}/></label>
+            <label className="editor-field"><span>标题<small>{draft.title.length}/10</small></span><input aria-label="标题" value={draft.title} maxLength={10} required disabled={busy} onChange={e => setDraft({...draft, title: e.target.value})}/></label>
+            <label className="editor-field"><span>分类<small>{draft.category.length}/40</small></span><input aria-label="分类" value={draft.category} maxLength={40} required disabled={busy} onChange={e => setDraft({...draft, category: e.target.value})}/></label>
+            <label className="editor-field editor-wide"><span>标签<small>{draftTags.length}/3</small></span><input aria-label="标签" value={draft.tags} disabled={busy} onChange={e => setDraft({...draft, tags: e.target.value})}/><small>使用逗号分隔，每个标签最多 40 字。</small></label>
             {editError && <span role="alert">{editError}</span>}
-            <button type="submit" disabled={busy || item.delete_pending}>{busy ? '正在保存…' : '保存修改'}</button>
+            <div className="editor-actions editor-wide"><span className="editor-feedback">{unchanged ? '已保存' : '有未保存的修改'}</span><button type="button" disabled={busy || unchanged} onClick={() => {setDraft({title: item.title, category: item.category, tags: item.tags.join(', ')}); setEditError('');}}>重置</button><button className="primary" type="submit" disabled={busy || item.delete_pending || unchanged}>{busy ? '正在保存…' : '保存修改'}</button></div>
           </form>
         </details>
         <div className="submission-meta">
@@ -283,6 +304,8 @@ function Detail({ item, onClose, onAction, busy, error }) {
 export default function App() {
   const [keyInput, setKeyInput] = useState(readSavedKey);
   const [connected, setConnected] = useState(false);
+  const [activeKey, setActiveKey] = useState('');
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [items, setItems] = useState([]);
   const [status, setStatus] = useState("all");
   const [category, setCategory] = useState("");
@@ -322,6 +345,8 @@ export default function App() {
     operation.current?.abort();
     operation.current = null;
     client.current = null;
+    setActiveKey('');
+    setSettingsOpen(false);
     setConnected(false);
     setItems([]);
     setKeyInput("");
@@ -336,7 +361,7 @@ export default function App() {
     try { localStorage.removeItem(KEY_STORAGE); }
     catch { setError("浏览器阻止了密钥清除，请在站点设置中清除本网站数据。"); }
   }
-  async function load(event) {
+  async function load(event, replacementKey) {
     event?.preventDefault();
     if (operation.current) return;
     const controller = new AbortController();
@@ -345,23 +370,25 @@ export default function App() {
     setError("");
     setNotice("");
     try {
-      const nextClient = connected
-        ? client.current
-        : createAdminClient(keyInput);
+      const connectingKey = replacementKey === undefined ? keyInput : replacementKey;
+      const nextClient = connected && replacementKey === undefined ? client.current : createAdminClient(connectingKey);
       const rows = await nextClient.list(controller.signal);
       if (controller.signal.aborted) return;
       client.current = nextClient;
       setItems(rows);
       setConnected(true);
+      if (!connected || replacementKey !== undefined) setActiveKey(connectingKey.trim());
       setKeyInput("");
-      if (!connected) {
-        try { localStorage.setItem(KEY_STORAGE, keyInput.trim()); setNotice("已同步全部投稿 · 密钥已保存在当前浏览器"); }
+      if (!connected || replacementKey !== undefined) {
+        try { localStorage.setItem(KEY_STORAGE, connectingKey.trim()); setNotice("已同步全部投稿 · 密钥已保存在当前浏览器"); }
         catch { setNotice("已连接，但浏览器不允许保存密钥；刷新后需重新输入。"); }
       } else setNotice("已同步全部投稿");
+      return true;
     } catch (error) {
       if (!controller.signal.aborted) {
-        if (error.status === 403) logout();
+        if (error.status === 403 && replacementKey === undefined) logout();
         setError(error.message);
+        return false;
       }
     } finally {
       if (operation.current === controller) {
@@ -433,6 +460,7 @@ export default function App() {
           <div className="connection">
             <span className="connected-dot" />
             管理已连接
+            <button className="quiet" onClick={() => {setError(''); setSettingsOpen(true);}} disabled={busy}><Icon name="settings"/>设置</button>
             <button className="quiet" onClick={() => { if (window.confirm("退出并清除当前浏览器保存的管理密钥？")) logout(); }} disabled={busy}>
               <Icon name="exit" />
               退出
@@ -689,6 +717,7 @@ export default function App() {
           )}
         </main>
       </div>
+      {settingsOpen && <ConnectionSettings currentKey={activeKey || readSavedKey()} busy={busy} error={error} onClose={() => setSettingsOpen(false)} onSave={key => load(null, key)}/> }
       {preview && (
         <Detail
           key={preview.id}
