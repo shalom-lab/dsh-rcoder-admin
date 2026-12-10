@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { API_URL, createAdminClient } from "./api.js";
+import { createTaskQueue } from "./task-queue.js";
 
 const KEY_STORAGE = "cloudflare-rcoder-admin-key";
 function readSavedKey() {
@@ -97,13 +98,14 @@ function ConnectionSettings({ currentKey, busy, error, onSave, onClose, onDiscon
   </dialog>;
 }
 
-function Detail({ item, onClose, onAction, busy, error }) {
+function Detail({ item, onClose, onAction, busy, error, pending }) {
   const [draft, setDraft] = useState({title: item.title, category: item.category, tags: item.tags.join(', ')});
   const [editError, setEditError] = useState('');
   useEffect(() => {setDraft({title: item.title, category: item.category, tags: item.tags.join(', ')});}, [item]);
   const draftTags = [...new Set(draft.tags.split(/[,，;；\n]/).map(tag => tag.trim()).filter(Boolean))];
   const unchanged = draft.title.trim() === item.title && draft.category.trim() === item.category && JSON.stringify(draftTags) === JSON.stringify(item.tags);
 
+  const locked = busy || pending;
   const ref = useRef(null);
   const [tab, setTab] = useState("image");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -219,6 +221,7 @@ function Detail({ item, onClose, onAction, busy, error }) {
             {error}
           </div>
         )}
+        {pending && <div className="alert" role="status">此投稿有未完成任务，可关闭详情继续浏览。</div>}
         <details className="metadata-editor">
           <summary>编辑投稿信息<span>标题、分类与标签</span></summary>
           <form className="metadata-form" onSubmit={event => {
@@ -228,11 +231,11 @@ function Detail({ item, onClose, onAction, busy, error }) {
             setEditError('');
             onAction(item, {title: draft.title.trim(), category: draft.category.trim(), tags});
           }}>
-            <label className="editor-field"><span>标题<small>{draft.title.length}/10</small></span><input aria-label="标题" value={draft.title} maxLength={10} required disabled={busy} onChange={e => setDraft({...draft, title: e.target.value})}/></label>
-            <label className="editor-field"><span>分类<small>{draft.category.length}/40</small></span><input aria-label="分类" value={draft.category} maxLength={40} required disabled={busy} onChange={e => setDraft({...draft, category: e.target.value})}/></label>
-            <label className="editor-field editor-wide"><span>标签<small>{draftTags.length}/3</small></span><input aria-label="标签" value={draft.tags} disabled={busy} onChange={e => setDraft({...draft, tags: e.target.value})}/><small>使用逗号分隔，每个标签最多 40 字。</small></label>
+            <label className="editor-field"><span>标题<small>{draft.title.length}/10</small></span><input aria-label="标题" value={draft.title} maxLength={10} required disabled={locked} onChange={e => setDraft({...draft, title: e.target.value})}/></label>
+            <label className="editor-field"><span>分类<small>{draft.category.length}/40</small></span><input aria-label="分类" value={draft.category} maxLength={40} required disabled={locked} onChange={e => setDraft({...draft, category: e.target.value})}/></label>
+            <label className="editor-field editor-wide"><span>标签<small>{draftTags.length}/3</small></span><input aria-label="标签" value={draft.tags} disabled={locked} onChange={e => setDraft({...draft, tags: e.target.value})}/><small>使用逗号分隔，每个标签最多 40 字。</small></label>
             {editError && <span role="alert">{editError}</span>}
-            <div className="editor-actions editor-wide"><span className="editor-feedback">{unchanged ? '已保存' : '有未保存的修改'}</span><button type="button" disabled={busy || unchanged} onClick={() => {setDraft({title: item.title, category: item.category, tags: item.tags.join(', ')}); setEditError('');}}>重置</button><button className="primary" type="submit" disabled={busy || item.delete_pending || unchanged}>{busy ? '正在保存…' : '保存修改'}</button></div>
+            <div className="editor-actions editor-wide"><span className="editor-feedback">{unchanged ? '已保存' : '有未保存的修改'}</span><button type="button" disabled={locked || unchanged} onClick={() => {setDraft({title: item.title, category: item.category, tags: item.tags.join(', ')}); setEditError('');}}>重置</button><button className="primary" type="submit" disabled={locked || item.delete_pending || unchanged}>{busy ? '正在保存…' : '保存修改'}</button></div>
           </form>
         </details>
         <div className="submission-meta">
@@ -246,12 +249,12 @@ function Detail({ item, onClose, onAction, busy, error }) {
               <strong>永久删除这份投稿？</strong>
               <p>图片和 R 代码记录将一并删除，无法撤销。</p>
             </div>
-            <button disabled={busy} onClick={() => setConfirmDelete(false)}>
+            <button disabled={locked} onClick={() => setConfirmDelete(false)}>
               取消
             </button>
             <button
               className="danger solid"
-              disabled={busy}
+              disabled={locked}
               onClick={() => onAction(item, "delete")}
             >
               {busy ? "正在删除…" : "确认永久删除"}
@@ -261,7 +264,7 @@ function Detail({ item, onClose, onAction, busy, error }) {
           <footer className="detail-footer">
             <button
               className="danger"
-              disabled={busy}
+              disabled={locked}
               onClick={() => setConfirmDelete(true)}
             >
               <Icon name="trash" />
@@ -270,7 +273,7 @@ function Detail({ item, onClose, onAction, busy, error }) {
             <span className="spacer" />
             <button
               disabled={
-                busy || item.delete_pending || item.status === "pending"
+                locked || item.delete_pending || item.status === "pending"
               }
               onClick={() => onAction(item, "pending")}
             >
@@ -278,7 +281,7 @@ function Detail({ item, onClose, onAction, busy, error }) {
             </button>
             <button
               disabled={
-                busy || item.delete_pending || item.status === "rejected"
+                locked || item.delete_pending || item.status === "rejected"
               }
               onClick={() => onAction(item, "rejected")}
             >
@@ -287,7 +290,7 @@ function Detail({ item, onClose, onAction, busy, error }) {
             <button
               className="primary"
               disabled={
-                busy || item.delete_pending || item.status === "published"
+                locked || item.delete_pending || item.status === "published"
               }
               onClick={() => onAction(item, "published")}
             >
@@ -315,13 +318,23 @@ export default function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [previewId, setPreviewId] = useState(null);
+  const [tasks, setTasks] = useState([]);
+  const queue = useRef(null);
+  if (!queue.current) queue.current = createTaskQueue(setTasks);
+  const tasksActive = tasks.some(task => ['queued', 'running'].includes(task.status));
   const client = useRef(null);
   const operation = useRef(null);
   const keyRef = useRef(null);
   useEffect(() => {
     if (readSavedKey()) void load();
-    return () => { operation.current?.abort(); operation.current = null; };
+    return () => { operation.current?.abort(); operation.current = null; queue.current.cancelAll(); };
   }, []);
+  useEffect(() => {
+    if (!tasksActive) return;
+    const warn = event => {event.preventDefault();event.returnValue = '';};
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [tasksActive]);
   const preview = items.find((item) => item.id === previewId);
   const inStatus = useMemo(
     () => items.filter((item) => status === "all" || item.status === status),
@@ -342,6 +355,7 @@ export default function App() {
         .includes(query.trim().toLowerCase()),
   );
   function logout() {
+    queue.current.cancelAll();
     operation.current?.abort();
     operation.current = null;
     client.current = null;
@@ -364,6 +378,7 @@ export default function App() {
   async function load(event, replacementKey) {
     event?.preventDefault();
     if (operation.current) return;
+    if (queue.current.hasActive()) {setNotice('任务执行中，完成后将自动同步。');return false;}
     const controller = new AbortController();
     operation.current = controller;
     setBusy(true);
@@ -397,53 +412,28 @@ export default function App() {
       }
     }
   }
-  async function act(item, action) {
-    if (operation.current || !client.current) return;
-    const controller = new AbortController();
-    operation.current = controller;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    let changed = false;
-    try {
-      if (action === "delete")
-        await client.current.remove(item.id, controller.signal);
-      else if (typeof action === 'object') await client.current.edit(item.id, action, controller.signal);
-      else await client.current.update(item.id, action, controller.signal);
-      changed = true;
-      if (controller.signal.aborted) return;
-      setItems((rows) =>
-        action === "delete"
-          ? rows.filter((row) => row.id !== item.id)
-          : rows.map((row) =>
-              row.id === item.id ? { ...row, ...(typeof action === 'object' ? action : {status: action}) } : row,
-            ),
-      );
-      if (action === "delete") setPreviewId(null);
-      const rows = await client.current.list(controller.signal);
-      if (!controller.signal.aborted) {
-        setItems(rows);
-        setNotice(
-          action === "delete"
-            ? "已删除投稿及图片"
-            : typeof action === 'object' ? '投稿信息已保存' : `已更新为${statuses[action]}`,
-        );
+  function act(item, action) {
+    if (!client.current || operation.current) return;
+    const currentClient = client.current;
+    const label = `${typeof action === 'object' ? '修改信息' : action === 'delete' ? '删除' : ({published:'上架',pending:'退回待审',rejected:'驳回'})[action]} · ${item.title} #${item.id}`;
+    const accepted = queue.current.enqueue(item.id, label, async signal => {
+      let changed = false;
+      try {
+        if (action === 'delete') await currentClient.remove(item.id, signal);
+        else if (typeof action === 'object') await currentClient.edit(item.id, action, signal);
+        else await currentClient.update(item.id, action, signal);
+        changed = true;
+        if (signal.aborted) return;
+        setItems(rows => action === 'delete' ? rows.filter(row => row.id !== item.id) : rows.map(row => row.id === item.id ? {...row, ...(typeof action === 'object' ? action : {status: action})} : row));
+        const rows = await currentClient.list(signal);
+        if (!signal.aborted) {setItems(rows);setNotice(`${label} · 已完成`);}
+      } catch (error) {
+        if (signal.aborted) return;
+        throw new Error(changed ? '操作已成功，但列表同步失败，请刷新核对。' : error.message);
       }
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        if (error.status === 403) logout();
-        setError(
-          changed
-            ? "操作已成功，但列表刷新失败。请点击刷新重新同步。"
-            : error.message,
-        );
-      }
-    } finally {
-      if (operation.current === controller) {
-        operation.current = null;
-        setBusy(false);
-      }
-    }
+    });
+    if (accepted) {setPreviewId(null);setError('');setNotice(`${label} · 已加入任务队列`);}
+    else setError('此投稿已有未完成任务，请等待完成后再操作。');
   }
   return (
     <div className="app">
@@ -460,7 +450,7 @@ export default function App() {
           <div className="connection">
             <span className="connected-dot" />
             管理已连接
-            <button className="quiet" onClick={() => {setError(''); setSettingsOpen(true);}} disabled={busy}><Icon name="settings"/>设置</button>
+            <button className="quiet" onClick={() => {setError(''); setSettingsOpen(true);}} disabled={busy || tasksActive}><Icon name="settings"/>设置</button>
 
           </div>
         ) : (
@@ -714,7 +704,15 @@ export default function App() {
           )}
         </main>
       </div>
-      {settingsOpen && <ConnectionSettings currentKey={activeKey || readSavedKey()} busy={busy} error={error} onClose={() => setSettingsOpen(false)} onSave={key => load(null, key)} onDisconnect={() => {if (window.confirm("断开管理连接并清除当前浏览器保存的密钥？投稿数据不受影响。")) logout();}}/> }
+      {tasks.length > 0 && <aside className="task-panel" aria-label="任务队列">
+        <div className="task-heading"><strong>任务队列 <small>{tasks.filter(task => ['queued','running'].includes(task.status)).length} 项进行中</small></strong><button className="quiet" onClick={() => queue.current.clearCompleted()} disabled={!tasks.some(task => ['succeeded','failed'].includes(task.status))}>清除已结束</button></div>
+        <p>当前页面内执行，可继续浏览其他投稿。</p>
+        <div className="task-list" aria-live="polite">{tasks.slice().reverse().map(task => <div className={`task-row ${task.status}`} key={task.id}>
+          <Icon name={task.status === 'succeeded' ? 'check' : task.status === 'failed' ? 'close' : 'clock'}/>
+          <div><strong>{task.label}</strong><span>{({queued:'排队中',running:'处理中…',succeeded:'已完成',failed:'未完成'})[task.status]}</span>{task.error && <p>{task.error}</p>}</div>
+        </div>)}</div>
+      </aside>}
+      {settingsOpen && <ConnectionSettings currentKey={activeKey || readSavedKey()} busy={busy || tasksActive} error={error} onClose={() => setSettingsOpen(false)} onSave={key => load(null, key)} onDisconnect={() => {if (window.confirm("断开管理连接并清除当前浏览器保存的密钥？投稿数据不受影响。")) logout();}}/> }
       {preview && (
         <Detail
           key={preview.id}
@@ -722,6 +720,7 @@ export default function App() {
           onClose={() => setPreviewId(null)}
           onAction={act}
           busy={busy}
+          pending={tasks.some(task => task.recordId === preview.id && ['queued','running'].includes(task.status))}
           error={error}
         />
       )}

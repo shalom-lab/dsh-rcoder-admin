@@ -33,7 +33,10 @@ test('connection settings and styled metadata editing', async ({page}) => {
  await expect(detail.getByRole('button',{name:'保存修改'})).toBeDisabled();
  await detail.getByLabel('分类',{exact:false}).fill('排名图');
  await detail.getByRole('button',{name:'保存修改'}).click();
- await expect(detail.getByRole('button',{name:'保存修改'})).toBeDisabled();
+ await expect(detail).toHaveCount(0);
+ await expect(page.locator('.task-row.succeeded')).toHaveCount(1);
+ await page.getByRole('button',{name:'查看 测试森林图',exact:true}).click();
+ await detail.locator('.metadata-editor summary').click();
  await expect(detail.locator('.detail-header')).toContainText('排名图');
  await detail.screenshot({path:'test-results/metadata-editor.png'});
  await page.setViewportSize({width:390,height:844});

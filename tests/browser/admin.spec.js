@@ -82,8 +82,8 @@ test("connect, filter, code preview, publish, delete confirmation, logout", asyn
   await page.getByRole("tab", { name: "R 代码" }).click();
   await expect(page.locator("pre")).toContainText("plot(1:10)");
   await page.getByRole("button", { name: "审核上架" }).click();
-  await expect(page.locator("dialog .badge")).toHaveText("已发布");
-  await page.getByRole("button", { name: "关闭详情" }).click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(page.locator(".task-row.succeeded")).toHaveCount(1);
   await expect(page.locator(".chart-card")).toHaveCount(0);
   await page
     .getByRole("navigation", { name: "审核状态" })
