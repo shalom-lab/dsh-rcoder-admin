@@ -888,3 +888,26 @@ p {
 .task-row p {margin:5px 0 0;color:#a7352b;font-size:11px;}
 .task-row.succeeded>svg {color:#508263;}.task-row.failed>svg {color:#a7352b;}.task-row.running>svg {color:var(--accent-text);}
 @media(max-width:600px){.task-panel{right:12px;bottom:12px;width:280px;}.task-list{max-height:180px;}}
+
+/* Review settings and audit trail */
+.review-info{background:var(--canvas);border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.8;overflow-wrap:anywhere}
+.review-options{border:0;margin:0;padding:0;display:grid;gap:13px;min-width:0}
+.review-options>label{display:flex;align-items:center;gap:8px}
+.review-options input[type=checkbox]{accent-color:var(--accent-text);width:16px;height:16px}
+.review-numbers{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.review-history{margin:0 20px 10px;border:1px solid var(--line);background:var(--panel);border-radius:10px;font-size:13px}
+.review-history summary{padding:12px 16px;font-weight:600;cursor:pointer}
+.review-history summary span,.review-history small,.review-tools span{color:var(--muted);font-size:12px;font-weight:400}
+.review-history summary span{margin-left:9px}
+.review-body{padding:0 16px 12px;overflow-wrap:anywhere}
+.review-entry{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.review-entry p{margin:6px 0}
+.review-entry>div:first-child,.review-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:5px}
+.review-tags{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px;font-size:11px}
+.review-tags span{border-radius:5px;padding:2px 6px}
+.review-tags .ok{background:#e7f3eb;color:#265a44}
+.review-tags .warn{background:#fff0d6;color:#88530e}
+.detail-shell{overflow-y:auto}
+.detail-shell>.review-history,.detail-shell>.metadata-editor{flex:none}
+.review-filter{display:block;width:100%;background:var(--panel);border:1px solid var(--line);padding:8px;color:inherit;border-radius:7px;font:inherit}
+@media(max-width:700px){.review-history{margin-inline:12px}.connection{gap:4px}.connection button{padding-inline:6px}.review-filter{max-width:180px}}

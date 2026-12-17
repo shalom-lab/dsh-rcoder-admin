@@ -55,6 +55,17 @@ export function createAdminClient(key, fetcher = fetch) {
     return result;
   }
   return {
+    reviewSettings(body, signal) {
+      return request('/admin/review-settings',{body,signal});
+    },
+    review(id, signal) {
+      return request('/admin/review',{body:{id},signal});
+    },
+    reviews(id, cursor, signal) {
+      const params = new URLSearchParams({id:String(id)});
+      if (cursor) params.set('cursor', String(cursor));
+      return request('/admin/reviews?'+params,{signal});
+    },
     async list(signal) {
       const rows = new Map();
       let cursor = null;

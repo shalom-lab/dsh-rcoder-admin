@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { API_URL, createAdminClient } from "./api.js";
 import { createTaskQueue } from "./task-queue.js";
+import { ReviewHistory, ReviewSettings, states } from "./Review.jsx";
 
 const KEY_STORAGE = "cloudflare-rcoder-admin-key";
 function readSavedKey() {
@@ -98,7 +99,7 @@ function ConnectionSettings({ currentKey, busy, error, onSave, onClose, onDiscon
   </dialog>;
 }
 
-function Detail({ item, onClose, onAction, busy, error, pending }) {
+function Detail({ item, api, onClose, onAction, busy, error, pending }) {
   const [draft, setDraft] = useState({title: item.title, category: item.category, tags: item.tags.join(', ')});
   const [editError, setEditError] = useState('');
   useEffect(() => {setDraft({title: item.title, category: item.category, tags: item.tags.join(', ')});}, [item]);
@@ -238,6 +239,7 @@ function Detail({ item, onClose, onAction, busy, error, pending }) {
             <div className="editor-actions editor-wide"><span className="editor-feedback">{unchanged ? '已保存' : '有未保存的修改'}</span><button type="button" disabled={locked || unchanged} onClick={() => {setDraft({title: item.title, category: item.category, tags: item.tags.join(', ')}); setEditError('');}}>重置</button><button className="primary" type="submit" disabled={locked || item.delete_pending || unchanged}>{busy ? '正在保存…' : '保存修改'}</button></div>
           </form>
         </details>
+        <ReviewHistory item={item} api={api} dateLabel={dateLabel} disabled={locked || !unchanged} requestReview={()=>onAction(item,'review')} />
         <div className="submission-meta">
           <span>投稿人：{item.submitter || "匿名"}</span>
           {item.model && <span>生成模型：{item.model.split('/').map(part => part.trim()).filter(Boolean).pop()}</span>}
@@ -309,6 +311,8 @@ export default function App() {
   const [connected, setConnected] = useState(false);
   const [activeKey, setActiveKey] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewFilter, setReviewFilter] = useState('');
   const [items, setItems] = useState([]);
   const [status, setStatus] = useState("all");
   const [category, setCategory] = useState("");
@@ -337,8 +341,8 @@ export default function App() {
   }, [tasksActive]);
   const preview = items.find((item) => item.id === previewId);
   const inStatus = useMemo(
-    () => items.filter((item) => status === "all" || item.status === status),
-    [items, status],
+    () => items.filter((item) => (status === "all" || item.status === status) && (!reviewFilter || item.review_state===reviewFilter)),
+    [items, status, reviewFilter],
   );
   const categories = [
     ...new Set(inStatus.map((item) => item.category || "未分类")),
@@ -361,6 +365,8 @@ export default function App() {
     client.current = null;
     setActiveKey('');
     setSettingsOpen(false);
+    setReviewOpen(false);
+    setReviewFilter('');
     setConnected(false);
     setItems([]);
     setKeyInput("");
@@ -415,16 +421,17 @@ export default function App() {
   function act(item, action) {
     if (!client.current || operation.current) return;
     const currentClient = client.current;
-    const label = `${typeof action === 'object' ? '修改信息' : action === 'delete' ? '删除' : ({published:'上架',pending:'退回待审',rejected:'驳回'})[action]} · ${item.title} #${item.id}`;
+    const label = `${typeof action === 'object' ? '修改信息' : action === 'delete' ? '删除' : ({published:'上架',pending:'退回待审',rejected:'驳回',review:'提交复审'})[action]} · ${item.title} #${item.id}`;
     const accepted = queue.current.enqueue(item.id, label, async signal => {
       let changed = false;
       try {
         if (action === 'delete') await currentClient.remove(item.id, signal);
+        else if (action === 'review') await currentClient.review(item.id,signal);
         else if (typeof action === 'object') await currentClient.edit(item.id, action, signal);
         else await currentClient.update(item.id, action, signal);
         changed = true;
         if (signal.aborted) return;
-        setItems(rows => action === 'delete' ? rows.filter(row => row.id !== item.id) : rows.map(row => row.id === item.id ? {...row, ...(typeof action === 'object' ? action : {status: action})} : row));
+        setItems(rows => action === 'delete' ? rows.filter(row => row.id !== item.id) : rows.map(row => row.id === item.id ? {...row,review_state:action==='review'?'queued':'human', ...(typeof action === 'object' ? action : action==='review'?{}:{status: action})} : row));
         const rows = await currentClient.list(signal);
         if (!signal.aborted) {setItems(rows);setNotice(`${label} · 已完成`);}
       } catch (error) {
@@ -450,6 +457,7 @@ export default function App() {
           <div className="connection">
             <span className="connected-dot" />
             管理已连接
+            <button className="quiet" onClick={()=>setReviewOpen(true)} disabled={busy}>AI 审核设置</button>
             <button className="quiet" onClick={() => {setError(''); setSettingsOpen(true);}} disabled={busy || tasksActive}><Icon name="settings"/>设置</button>
 
           </div>
@@ -486,6 +494,7 @@ export default function App() {
                 className={`nav-item ${status === value ? "active" : ""}`}
                 onClick={() => {
                   setStatus(value);
+                  setReviewFilter('');
                   setCategory("");
                   setTag("");
                 }}
@@ -515,6 +524,11 @@ export default function App() {
               </button>
             ))}
           </nav>
+          <div className="nav-label category-label">审核记录</div>
+          <select className="review-filter" aria-label="筛选审核记录" value={reviewFilter} onChange={event=>{setReviewFilter(event.target.value);setCategory('');setTag('');setStatus('all');}}>
+            <option value="">全部记录</option>
+            {Object.entries(states).map(([key,name])=><option key={key} value={key}>{name} · {items.filter(i=>i.review_state===key).length}</option>)}
+          </select>
           <div className="nav-label category-label">分类</div>
           <nav aria-label="图表分类">
             <button
@@ -560,7 +574,7 @@ export default function App() {
           <div className="page-heading">
             <div>
               <div className="eyebrow">RCODER COLLECTION</div>
-              <h1>{category || statuses[status]}</h1>
+              <h1>{category || states[reviewFilter] || statuses[status]}</h1>
               <p>
                 {connected
                   ? `${visible.length} 份投稿 · 浏览图表，审核后即可公开分享`
@@ -652,6 +666,7 @@ export default function App() {
                 <button
                   onClick={() => {
                     setStatus("all");
+                    setReviewFilter('');
                     setCategory("");
                     setTag("");
                     setQuery("");
@@ -695,7 +710,7 @@ export default function App() {
                       className="text-button"
                       onClick={() => setPreviewId(item.id)}
                     >
-                      查看详情 ↗
+                      {states[item.review_state] || '查看详情'} ↗
                     </button>
                   </div>
                 </article>
@@ -713,9 +728,11 @@ export default function App() {
         </div>)}</div>
       </aside>}
       {settingsOpen && <ConnectionSettings currentKey={activeKey || readSavedKey()} busy={busy || tasksActive} error={error} onClose={() => setSettingsOpen(false)} onSave={key => load(null, key)} onDisconnect={() => {if (window.confirm("断开管理连接并清除当前浏览器保存的密钥？投稿数据不受影响。")) logout();}}/> }
+      {reviewOpen && <ReviewSettings api={client.current} onClose={()=>setReviewOpen(false)} />}
       {preview && (
         <Detail
           key={preview.id}
+          api={client.current}
           item={preview}
           onClose={() => setPreviewId(null)}
           onAction={act}
