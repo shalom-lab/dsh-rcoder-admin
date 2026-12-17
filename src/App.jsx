@@ -85,17 +85,23 @@ function ChartImage({ item, large = false }) {
 
 function ConnectionSettings({ currentKey, busy, error, onSave, onClose, onDisconnect }) {
   const ref = useRef(null);
+  const [confirming,setConfirming] = useState(false);
   const [draft, setDraft] = useState(currentKey);
   const [visible, setVisible] = useState(false);
   useEffect(() => {ref.current.showModal();}, []);
   return <dialog ref={ref} className="settings-dialog" aria-label="连接设置" onCancel={e => {e.preventDefault(); if (!busy) onClose();}}>
     <div className="settings-heading"><div><h2>连接设置</h2><p>查看当前连接，或更换管理密钥。</p></div><button className="icon-button" aria-label="关闭设置" disabled={busy} onClick={onClose}><Icon name="close"/></button></div>
-    <form className="settings-form" onSubmit={async e => {e.preventDefault(); if (!draft.trim()) {onDisconnect(); return;} if (await onSave(draft)) onClose();}}>
+    {confirming ? <div className="settings-form">
+      <strong>断开连接并清除本机密钥？</strong>
+      <p>下次管理图库时需要重新输入密钥。投稿与审核记录将保留。</p>
+      <div className="editor-actions"><button onClick={()=>setConfirming(false)}>取消</button>
+        <button className="danger solid" onClick={onDisconnect}>确认断开</button></div>
+    </div> : <form className="settings-form" onSubmit={async e => {e.preventDefault(); if (!draft.trim()) {setConfirming(true); return;} if (await onSave(draft)) onClose();}}>
       <label className="editor-field"><span>Worker API</span><input aria-label="Worker API" value={API_URL} readOnly/><small>当前图库使用的服务地址</small></label>
       <label className="editor-field"><span>Admin Key</span><div className="key-control"><input aria-label="Admin Key" type={visible ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={draft} disabled={busy} onChange={e => setDraft(e.target.value)}/><button type="button" aria-pressed={visible} onClick={() => setVisible(v => !v)}>{visible ? '隐藏' : '显示'}</button></div><small>{readSavedKey() ? '已保存在当前浏览器，刷新后自动连接。' : '仅本次连接使用，尚未保存在浏览器。'}</small></label>
       {error && <div role="alert" className="alert error">{error}</div>}
-      <div className="editor-actions settings-actions"><button type="button" className="danger" disabled={busy} onClick={onDisconnect}>断开并清除密钥</button><span className="spacer"/><button type="button" disabled={busy} onClick={onClose}>取消</button><button className="primary" disabled={busy}>{busy ? '验证连接中…' : draft.trim() ? '验证并保存' : '清除并断开'}</button></div>
-    </form>
+      <div className="editor-actions settings-actions"><button type="button" className="danger" disabled={busy} onClick={()=>setConfirming(true)}>断开并清除密钥</button><span className="spacer"/><button type="button" disabled={busy} onClick={onClose}>取消</button><button className="primary" disabled={busy}>{busy ? '验证连接中…' : draft.trim() ? '验证并保存' : '清除并断开'}</button></div>
+    </form>}
   </dialog>;
 }
 
@@ -339,6 +345,20 @@ export default function App() {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [tasksActive]);
+  useEffect(() => {
+    if (!tasks.length || tasks.some(task => task.status !== 'succeeded')) return;
+    const timer = window.setTimeout(() => queue.current.clearCompleted(), 5000);
+    return () => window.clearTimeout(timer);
+  }, [tasks]);
+  const [synced,setSynced] = useState('');
+  const syncTime=()=>new Date().toLocaleTimeString('zh-CN',{hour12:false});
+  function filterReviews(value) {
+    setReviewFilter(value);
+    setCategory('');
+    setTag('');
+    setStatus('all');
+    setQuery('');
+  }
   const preview = items.find((item) => item.id === previewId);
   const inStatus = useMemo(
     () => items.filter((item) => (status === "all" || item.status === status) && (!reviewFilter || item.review_state===reviewFilter)),
@@ -397,6 +417,7 @@ export default function App() {
       if (controller.signal.aborted) return;
       client.current = nextClient;
       setItems(rows);
+      setSynced(syncTime());
       setConnected(true);
       if (!connected || replacementKey !== undefined) setActiveKey(connectingKey.trim());
       setKeyInput("");
@@ -433,7 +454,7 @@ export default function App() {
         if (signal.aborted) return;
         setItems(rows => action === 'delete' ? rows.filter(row => row.id !== item.id) : rows.map(row => row.id === item.id ? {...row,review_state:action==='review'?'queued':'human', ...(typeof action === 'object' ? action : action==='review'?{}:{status: action})} : row));
         const rows = await currentClient.list(signal);
-        if (!signal.aborted) {setItems(rows);setNotice(`${label} · 已完成`);}
+        if (!signal.aborted) {setItems(rows);setSynced(syncTime());setNotice(`${label} · 已完成`);}
       } catch (error) {
         if (signal.aborted) return;
         throw new Error(changed ? '操作已成功，但列表同步失败，请刷新核对。' : error.message);
@@ -456,9 +477,9 @@ export default function App() {
         {connected ? (
           <div className="connection">
             <span className="connected-dot" />
-            管理已连接
-            <button className="quiet" onClick={()=>setReviewOpen(true)} disabled={busy}>AI 审核设置</button>
-            <button className="quiet" onClick={() => {setError(''); setSettingsOpen(true);}} disabled={busy || tasksActive}><Icon name="settings"/>设置</button>
+            <span className="online">管理已连接</span>
+            <button className="quiet" onClick={()=>setReviewOpen(true)} disabled={busy}><Icon name="settings" size={15}/>AI 审核设置</button>
+            <button className="quiet" onClick={() => {setError(''); setSettingsOpen(true);}} disabled={busy || tasksActive}><Icon name="lock" size={15}/>设置</button>
 
           </div>
         ) : (
@@ -525,7 +546,7 @@ export default function App() {
             ))}
           </nav>
           <div className="nav-label category-label">审核记录</div>
-          <select className="review-filter" aria-label="筛选审核记录" value={reviewFilter} onChange={event=>{setReviewFilter(event.target.value);setCategory('');setTag('');setStatus('all');}}>
+          <select className="review-filter" aria-label="筛选审核记录" value={reviewFilter} onChange={event=>filterReviews(event.target.value)}>
             <option value="">全部记录</option>
             {Object.entries(states).map(([key,name])=><option key={key} value={key}>{name} · {items.filter(i=>i.review_state===key).length}</option>)}
           </select>
@@ -561,6 +582,7 @@ export default function App() {
               </button>
             ))}
           </nav>
+          <a className="gallery-link" href="https://shalom-lab.github.io/dsh-rcoder-ggplot/" target="_blank" rel="noopener noreferrer"><Icon name="image" size={15}/>查看公开图库 ↗</a>
           <div className="sidebar-note">
             <Icon name="lock" size={14} />
             <span>
@@ -573,30 +595,10 @@ export default function App() {
         <main>
           <div className="page-heading">
             <div>
-              <div className="eyebrow">RCODER COLLECTION</div>
-              <h1>{category || states[reviewFilter] || statuses[status]}</h1>
-              <p>
-                {connected
-                  ? `${visible.length} 份投稿 · 浏览图表，审核后即可公开分享`
-                  : "为好图留一个位置。连接后开始审核与整理。"}
-              </p>
+              <h1>{category || states[reviewFilter] || statuses[status]}{connected && <small>{visible.length}</small>}</h1>
+              <p>{connected ? '上次同步 ' + synced : '连接后查看和审核投稿'}</p>
             </div>
-            <button disabled={!connected || busy} onClick={load}>
-              <Icon name="refresh" />
-              {busy ? "同步中…" : "刷新"}
-            </button>
-          </div>
-          {error ? (
-            <div className="alert error" role="alert">
-              {error}
-            </div>
-          ) : notice ? (
-            <div className="notice" role="status">
-              <Icon name="check" size={14} />
-              {notice}
-            </div>
-          ) : null}
-          <div className="filters">
+            {connected && <div className="heading-tools">
             <label className="search">
               <Icon name="search" />
               <input
@@ -608,6 +610,29 @@ export default function App() {
                 disabled={!connected}
               />
             </label>
+              <button disabled={busy} onClick={load} title="刷新投稿"><Icon name="refresh" size={16}/>{busy ? "同步中…" : "刷新"}</button>
+            </div>}
+          </div>
+          {connected && <div className="review-shortcuts">
+            {['manual','failed','queued','running'].map(key=>{
+              const count=items.filter(item=>item.review_state===key).length;
+              if(!count) return null;
+              return <button key={key} data-state={key} aria-pressed={key===reviewFilter} onClick={()=>filterReviews(key===reviewFilter?'':key)}>
+                <Icon name="clock" size={14}/>{states[key]} <b>{count}</b>
+              </button>
+            })}
+          </div>}
+          {error ? (
+            <div className="alert error" role="alert">
+              {error}
+            </div>
+          ) : notice && !notice.startsWith('已同步全部投稿') ? (
+            <div className="notice" role="status">
+              <Icon name="check" size={14} />
+              {notice}
+            </div>
+          ) : null}
+          {connected && tags.length>0 && <div className="filters">
             <div className="tags">
               <button
                 className={!tag ? "selected" : ""}
@@ -625,7 +650,7 @@ export default function App() {
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
           {!connected ? (
             <section className="empty">
               <div className="empty-art">
@@ -641,7 +666,7 @@ export default function App() {
                 填写管理密钥
               </button>
               <span className="empty-footnote">
-                使用 Worker 的 ADMIN_SECRET，无需 GitHub Token
+                密钥仅用于管理员身份验证
               </span>
             </section>
           ) : busy && !items.length ? (
@@ -687,12 +712,10 @@ export default function App() {
                   >
                     <div className="card-image">
                       <ChartImage item={item} />
-                      <div className="card-badge">
-                        <Badge item={item} />
-                      </div>
+
                     </div>
                     <div className="card-caption">
-                      <h2 title={item.title}>{item.title || "未命名作品"}</h2>
+                      <div className="caption-title"><h2 title={item.title}>{item.title || "未命名作品"}</h2><Badge item={item} /></div>
                       <p
                         title={[item.category || "未分类", ...item.tags].join(
                           " · ",
@@ -707,7 +730,7 @@ export default function App() {
                       #{item.id} · {item.submitter || "匿名"}{item.model ? ` · ${item.model.split('/').map(part => part.trim()).filter(Boolean).pop()}` : ""}
                     </span>
                     <button
-                      className="text-button"
+                      className="text-button" data-state={item.review_state}
                       onClick={() => setPreviewId(item.id)}
                     >
                       {states[item.review_state] || '查看详情'} ↗
@@ -719,7 +742,7 @@ export default function App() {
           )}
         </main>
       </div>
-      {tasks.length > 0 && <aside className="task-panel" aria-label="任务队列">
+      {tasks.length > 0 && <aside className="task-panel" aria-label="任务队列" data-done={tasks.every(task=>task.status==='succeeded')}>
         <div className="task-heading"><strong>任务队列 <small>{tasks.filter(task => ['queued','running'].includes(task.status)).length} 项进行中</small></strong><button className="quiet" onClick={() => queue.current.clearCompleted()} disabled={!tasks.some(task => ['succeeded','failed'].includes(task.status))}>清除已结束</button></div>
         <p>当前页面内执行，可继续浏览其他投稿。</p>
         <div className="task-list" aria-live="polite">{tasks.slice().reverse().map(task => <div className={`task-row ${task.status}`} key={task.id}>
@@ -727,7 +750,7 @@ export default function App() {
           <div><strong>{task.label}</strong><span>{({queued:'排队中',running:'处理中…',succeeded:'已完成',failed:'未完成'})[task.status]}</span>{task.error && <p>{task.error}</p>}</div>
         </div>)}</div>
       </aside>}
-      {settingsOpen && <ConnectionSettings currentKey={activeKey || readSavedKey()} busy={busy || tasksActive} error={error} onClose={() => setSettingsOpen(false)} onSave={key => load(null, key)} onDisconnect={() => {if (window.confirm("断开管理连接并清除当前浏览器保存的密钥？投稿数据不受影响。")) logout();}}/> }
+      {settingsOpen && <ConnectionSettings currentKey={activeKey || readSavedKey()} busy={busy || tasksActive} error={error} onClose={() => setSettingsOpen(false)} onSave={key => load(null, key)} onDisconnect={logout}/> }
       {reviewOpen && <ReviewSettings api={client.current} onClose={()=>setReviewOpen(false)} />}
       {preview && (
         <Detail

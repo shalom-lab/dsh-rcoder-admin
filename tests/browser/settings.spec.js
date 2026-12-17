@@ -50,11 +50,11 @@ test('saving an empty key disconnects only after confirmation', async ({page}) =
  await page.getByRole('button',{name:'设置',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'连接设置'});
  await dialog.getByLabel('Admin Key',{exact:true}).fill('');
- page.once('dialog', d=>d.dismiss());
  await dialog.getByRole('button',{name:'清除并断开',exact:true}).click();
+  await dialog.getByRole('button',{name:'取消',exact:true}).click();
  expect(await page.evaluate(()=>localStorage.getItem('cloudflare-rcoder-admin-key'))).toBe('test-key');
- page.once('dialog', d=>d.accept());
  await dialog.getByRole('button',{name:'清除并断开',exact:true}).click();
+  await dialog.getByRole('button',{name:'确认断开',exact:true}).click();
  await expect(page.getByRole('button',{name:'连接管理',exact:true})).toBeVisible();
  expect(await page.evaluate(()=>localStorage.getItem('cloudflare-rcoder-admin-key'))).toBeNull();
 });

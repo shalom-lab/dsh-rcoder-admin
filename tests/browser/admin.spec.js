@@ -126,11 +126,11 @@ test("connect, filter, code preview, publish, delete confirmation, logout", asyn
   await expect(page.locator(".chart-card")).toHaveCount(1);
   await expect(page.locator(".connect-form")).toHaveCount(0);
   await page.getByRole("button", {name:"设置",exact:true}).click();
-  page.once("dialog", dialog => dialog.dismiss());
   await page.getByRole("button", { name: "断开并清除密钥", exact: true }).click();
+  await page.getByRole('button',{name:'取消',exact:true}).click();
   await expect(page.locator(".chart-card")).toHaveCount(1);
-  page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "断开并清除密钥", exact: true }).click();
+  await page.getByRole('button',{name:'确认断开',exact:true}).click();
   await expect(page.locator(".chart-card")).toHaveCount(0);
   await expect(page.getByLabel("Admin Key", { exact: true })).toHaveValue("");
   expect(await page.evaluate(() => localStorage.getItem("cloudflare-rcoder-admin-key"))).toBeNull();
