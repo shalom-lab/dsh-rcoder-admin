@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { API_URL, createAdminClient } from "./api.js";
 import { createTaskQueue } from "./task-queue.js";
-import { ReviewHistory, ReviewSettings, states } from "./Review.jsx";
+import { ReviewHistory, ReviewSettings } from "./Review.jsx";
 
 const KEY_STORAGE = "cloudflare-rcoder-admin-key";
 function readSavedKey() {
@@ -16,6 +16,7 @@ const statuses = {
   rejected: "已驳回",
 };
 const paths = {
+  spark: "M10 3l2.4 6.6L19 12l-6.6 2.4L10 21l-2.4-6.6L1 12l6.6-2.4z M19 2v6m-3-3h6",
   grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   search: "M21 21l-5-5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
   refresh: "M20 7a9 9 0 1 0 1 8 M20 2v5h-5",
@@ -105,7 +106,7 @@ function ConnectionSettings({ currentKey, busy, error, onSave, onClose, onDiscon
   </dialog>;
 }
 
-function Detail({ item, api, onClose, onAction, busy, error, pending }) {
+function Detail({ onClear, clearing, item, api, onClose, onAction, busy, error, pending }) {
   const [draft, setDraft] = useState({title: item.title, category: item.category, tags: item.tags.join(', ')});
   const [editError, setEditError] = useState('');
   useEffect(() => {setDraft({title: item.title, category: item.category, tags: item.tags.join(', ')});}, [item]);
@@ -148,6 +149,8 @@ function Detail({ item, api, onClose, onAction, busy, error, pending }) {
           <div>
             <div className="eyebrow">
               投稿 #{item.id} <Badge item={item} />
+              {item.ai_marked && <button className="ai-badge" disabled={locked || clearing || !unchanged || !!item.delete_pending}
+                aria-label="清除 AI 标记" title="清除 AI 标记，保留发布状态和审核历史" onClick={()=>onClear([item])}>AI 处理 <Icon name="close" size={12}/></button>}
             </div>
             <h2>{item.title || "未命名作品"}</h2>
             <p>
@@ -245,7 +248,7 @@ function Detail({ item, api, onClose, onAction, busy, error, pending }) {
             <div className="editor-actions editor-wide"><span className="editor-feedback">{unchanged ? '已保存' : '有未保存的修改'}</span><button type="button" disabled={locked || unchanged} onClick={() => {setDraft({title: item.title, category: item.category, tags: item.tags.join(', ')}); setEditError('');}}>重置</button><button className="primary" type="submit" disabled={locked || item.delete_pending || unchanged}>{busy ? '正在保存…' : '保存修改'}</button></div>
           </form>
         </details>
-        <ReviewHistory item={item} api={api} dateLabel={dateLabel} disabled={locked || !unchanged} requestReview={()=>onAction(item,'review')} />
+        <ReviewHistory item={item} api={api} dateLabel={dateLabel} />
         <div className="submission-meta">
           <span>投稿人：{item.submitter || "匿名"}</span>
           {item.model && <span>生成模型：{item.model.split('/').map(part => part.trim()).filter(Boolean).pop()}</span>}
@@ -279,14 +282,8 @@ function Detail({ item, api, onClose, onAction, busy, error, pending }) {
               {item.delete_pending ? "重试删除" : "删除"}
             </button>
             <span className="spacer" />
-            <button
-              disabled={
-                locked || item.delete_pending || item.status === "pending"
-              }
-              onClick={() => onAction(item, "pending")}
-            >
-              退回待审
-            </button>
+            {item.status !== "pending" && <button className="quiet" disabled={locked || item.delete_pending}
+              onClick={() => onAction(item, "pending")}>退回待审</button>}
             <button
               disabled={
                 locked || item.delete_pending || item.status === "rejected"
@@ -303,7 +300,7 @@ function Detail({ item, api, onClose, onAction, busy, error, pending }) {
               onClick={() => onAction(item, "published")}
             >
               <Icon name="check" />
-              {busy ? "处理中…" : "审核上架"}
+              {busy ? "处理中…" : "发布"}
             </button>
           </footer>
         )}
@@ -318,7 +315,7 @@ export default function App() {
   const [activeKey, setActiveKey] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [reviewFilter, setReviewFilter] = useState('');
+  const [selected, setSelected] = useState(new Set());
   const [items, setItems] = useState([]);
   const [status, setStatus] = useState("all");
   const [category, setCategory] = useState("");
@@ -352,18 +349,10 @@ export default function App() {
   }, [tasks]);
   const [synced,setSynced] = useState('');
   const syncTime=()=>new Date().toLocaleTimeString('zh-CN',{hour12:false});
-  function filterReviews(value) {
-    setReviewFilter(value);
-    setCategory('');
-    setTag('');
-    setStatus('all');
-    setQuery('');
-  }
   const preview = items.find((item) => item.id === previewId);
-  const inStatus = useMemo(
-    () => items.filter((item) => (status === "all" || item.status === status) && (!reviewFilter || item.review_state===reviewFilter)),
-    [items, status, reviewFilter],
-  );
+  const marked = items.filter(item => item.ai_marked && item.ai_mark_id && !item.delete_pending);
+  const aiOnly = status === 'ai';
+  const inStatus = aiOnly ? marked : status === 'all' ? items : items.filter(item => item.status === status);
   const categories = [
     ...new Set(inStatus.map((item) => item.category || "未分类")),
   ].sort();
@@ -378,6 +367,41 @@ export default function App() {
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
+  const chosen = aiOnly ? visible.filter(item => selected.has(item.ai_mark_id)) : [];
+  const clearing = tasks.some(task => task.recordId === 'marks' && ['queued','running'].includes(task.status));
+  function clearMarks(records) {
+    if (!records.length || !client.current || operation.current) return;
+    const api = client.current;
+    const ids = records.map(item => item.ai_mark_id);
+    const label = '清除 AI 标记 · ' + ids.length + ' 份';
+    const accepted = queue.current.enqueue('marks', label, async signal => {
+      let count = 0;
+      try {
+        for (let offset=0; offset<ids.length; offset+=100) {
+          const batch = ids.slice(offset,offset+100);
+          const result = await api.clearMarks(batch,signal);
+          if (signal.aborted) return;
+          count += result.cleared.length;
+          setItems(rows => rows.map(row => batch.includes(row.ai_mark_id) && result.cleared.includes(row.id)
+            ? {...row,ai_mark_id:null,ai_marked:false} : row));
+        }
+        const rows = await api.list(signal);
+        if (!signal.aborted) {
+          setItems(rows);
+          setSynced(syncTime());
+          setNotice('已清除 ' + count + ' 个 AI 标记' + (count < ids.length ? '，已跳过发生变化的投稿' : ''));
+        }
+      } catch (err) {
+        if (!signal.aborted) throw new Error('已确认清除 ' + count + ' 个，请刷新核对。' + err.message);
+      }
+    });
+    if (accepted) {
+      setError('');
+      setNotice(label + ' · 已加入任务队列');
+      setSelected(new Set());
+      setPreviewId(null);
+    }
+  }
   function logout() {
     queue.current.cancelAll();
     operation.current?.abort();
@@ -386,7 +410,7 @@ export default function App() {
     setActiveKey('');
     setSettingsOpen(false);
     setReviewOpen(false);
-    setReviewFilter('');
+    setSelected(new Set());
     setConnected(false);
     setItems([]);
     setKeyInput("");
@@ -416,6 +440,7 @@ export default function App() {
       const rows = await nextClient.list(controller.signal);
       if (controller.signal.aborted) return;
       client.current = nextClient;
+      setSelected(new Set());
       setItems(rows);
       setSynced(syncTime());
       setConnected(true);
@@ -442,17 +467,16 @@ export default function App() {
   function act(item, action) {
     if (!client.current || operation.current) return;
     const currentClient = client.current;
-    const label = `${typeof action === 'object' ? '修改信息' : action === 'delete' ? '删除' : ({published:'上架',pending:'退回待审',rejected:'驳回',review:'提交复审'})[action]} · ${item.title} #${item.id}`;
+    const label = `${typeof action === 'object' ? '修改信息' : action === 'delete' ? '删除' : ({published:'发布',pending:'退回待审',rejected:'驳回'})[action]} · ${item.title} #${item.id}`;
     const accepted = queue.current.enqueue(item.id, label, async signal => {
       let changed = false;
       try {
         if (action === 'delete') await currentClient.remove(item.id, signal);
-        else if (action === 'review') await currentClient.review(item.id,signal);
         else if (typeof action === 'object') await currentClient.edit(item.id, action, signal);
         else await currentClient.update(item.id, action, signal);
         changed = true;
         if (signal.aborted) return;
-        setItems(rows => action === 'delete' ? rows.filter(row => row.id !== item.id) : rows.map(row => row.id === item.id ? {...row,review_state:action==='review'?'queued':'human', ...(typeof action === 'object' ? action : action==='review'?{}:{status: action})} : row));
+        setItems(rows => action === 'delete' ? rows.filter(row => row.id !== item.id) : rows.map(row => row.id === item.id ? {...row,review_state:'human', ...(typeof action === 'object' ? action : {status:action, ai_marked:false, ai_mark_id:null})} : row));
         const rows = await currentClient.list(signal);
         if (!signal.aborted) {setItems(rows);setSynced(syncTime());setNotice(`${label} · 已完成`);}
       } catch (error) {
@@ -515,7 +539,8 @@ export default function App() {
                 className={`nav-item ${status === value ? "active" : ""}`}
                 onClick={() => {
                   setStatus(value);
-                  setReviewFilter('');
+                  setQuery("");
+                  setSelected(new Set());
                   setCategory("");
                   setTag("");
                 }}
@@ -545,16 +570,22 @@ export default function App() {
               </button>
             ))}
           </nav>
-          <div className="nav-label category-label">审核记录</div>
-          <select className="review-filter" aria-label="筛选审核记录" value={reviewFilter} onChange={event=>filterReviews(event.target.value)}>
-            <option value="">全部记录</option>
-            {Object.entries(states).map(([key,name])=><option key={key} value={key}>{name} · {items.filter(i=>i.review_state===key).length}</option>)}
-          </select>
+          <button className={'nav-item ai-filter' + (aiOnly ? ' active' : '')}
+            aria-pressed={aiOnly}
+            onClick={() => {
+              setStatus(aiOnly?'all':'ai');
+              setSelected(new Set());
+              setCategory(''); setTag(''); setQuery('');
+            }}>
+            <span><Icon name="spark" /> AI 处理</span>
+            <small>{connected ? marked.length : '—'}</small>
+          </button>
           <div className="nav-label category-label">分类</div>
           <nav aria-label="图表分类">
             <button
               className={`nav-item ${!category ? "category-active" : ""}`}
               onClick={() => {
+                setSelected(new Set());
                 setCategory("");
                 setTag("");
               }}
@@ -567,6 +598,7 @@ export default function App() {
                 key={value}
                 className={`nav-item ${category === value ? "category-active" : ""}`}
                 onClick={() => {
+                  setSelected(new Set());
                   setCategory(value);
                   setTag("");
                 }}
@@ -595,7 +627,7 @@ export default function App() {
         <main>
           <div className="page-heading">
             <div>
-              <h1>{category || states[reviewFilter] || statuses[status]}{connected && <small>{visible.length}</small>}</h1>
+              <h1>{category || (aiOnly ? 'AI 处理' : statuses[status])}{connected && <small>{visible.length}</small>}</h1>
               <p>{connected ? '上次同步 ' + synced : '连接后查看和审核投稿'}</p>
             </div>
             {connected && <div className="heading-tools">
@@ -606,22 +638,13 @@ export default function App() {
                 placeholder="搜索标题、标签或投稿人"
                 aria-label="搜索投稿"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {setSelected(new Set());setQuery(event.target.value)}}
                 disabled={!connected}
               />
             </label>
               <button disabled={busy} onClick={load} title="刷新投稿"><Icon name="refresh" size={16}/>{busy ? "同步中…" : "刷新"}</button>
             </div>}
           </div>
-          {connected && <div className="review-shortcuts">
-            {['manual','failed','queued','running'].map(key=>{
-              const count=items.filter(item=>item.review_state===key).length;
-              if(!count) return null;
-              return <button key={key} data-state={key} aria-pressed={key===reviewFilter} onClick={()=>filterReviews(key===reviewFilter?'':key)}>
-                <Icon name="clock" size={14}/>{states[key]} <b>{count}</b>
-              </button>
-            })}
-          </div>}
           {error ? (
             <div className="alert error" role="alert">
               {error}
@@ -636,7 +659,7 @@ export default function App() {
             <div className="tags">
               <button
                 className={!tag ? "selected" : ""}
-                onClick={() => setTag("")}
+                onClick={() => {setSelected(new Set());setTag("")}}
               >
                 全部标签
               </button>
@@ -644,12 +667,21 @@ export default function App() {
                 <button
                   key={value}
                   className={tag === value ? "selected" : ""}
-                  onClick={() => setTag(value)}
+                  onClick={() => {setSelected(new Set());setTag(value)}}
                 >
                   {value}
                 </button>
               ))}
             </div>
+          </div>}
+          {connected && aiOnly && visible.length > 0 && <div className="mark-bar">
+            <label><input type="checkbox" checked={chosen.length===visible.length}
+              ref={node=>{if(node)node.indeterminate=chosen.length>0 && chosen.length<visible.length}}
+              onChange={e=>setSelected(new Set(e.target.checked ? visible.map(item=>item.ai_mark_id) : []))}/>
+              全选当前结果</label>
+            <small>已选 {chosen.length}</small>
+            <button className="primary" disabled={!chosen.length || busy || clearing} onClick={()=>clearMarks(chosen)}
+              title="保留发布状态和审核历史"><Icon name="check" size={15}/>清除 AI 标记</button>
           </div>}
           {!connected ? (
             <section className="empty">
@@ -680,18 +712,18 @@ export default function App() {
                 <Icon name="image" size={32} />
               </div>
               <h2>
-                {items.length ? "没有匹配的投稿" : "第一份作品，正在路上"}
+                {aiOnly && !marked.length ? "没有待核查的 AI 标记" : items.length ? "没有匹配的投稿" : "第一份作品，正在路上"}
               </h2>
               <p>
                 {items.length
-                  ? "试试其他状态、分类或关键词。"
+                  ? (aiOnly && !marked.length ? "AI 发布或驳回的投稿会出现在这里。" : "试试其他状态、分类或关键词。")
                   : "在 Rcoder 插件中打开作品，点击上传。投稿后就能在这里审核。"}
               </p>
               {items.length > 0 && (
                 <button
                   onClick={() => {
                     setStatus("all");
-                    setReviewFilter('');
+                    setSelected(new Set());
                     setCategory("");
                     setTag("");
                     setQuery("");
@@ -704,7 +736,17 @@ export default function App() {
           ) : (
             <div className="gallery">
               {visible.map((item) => (
-                <article className="chart-card" key={item.id}>
+                <article className="chart-card" key={item.id} data-selected={aiOnly && selected.has(item.ai_mark_id)}>
+                  {aiOnly && <label className="mark-check">
+                    <input type="checkbox" aria-label={'选择 '+item.title+' #'+item.id}
+                      checked={selected.has(item.ai_mark_id)}
+                      onChange={e=>{
+                        const next = new Set(chosen.map(row=>row.ai_mark_id));
+                        if(e.target.checked)next.add(item.ai_mark_id);
+                        else next.delete(item.ai_mark_id);
+                        setSelected(next);
+                      }}/>
+                  </label>}
                   <button
                     className="card-open"
                     onClick={() => setPreviewId(item.id)}
@@ -730,10 +772,10 @@ export default function App() {
                       #{item.id} · {item.submitter || "匿名"}{item.model ? ` · ${item.model.split('/').map(part => part.trim()).filter(Boolean).pop()}` : ""}
                     </span>
                     <button
-                      className="text-button" data-state={item.review_state}
+                      className="text-button"
                       onClick={() => setPreviewId(item.id)}
                     >
-                      {states[item.review_state] || '查看详情'} ↗
+                      {item.ai_marked ? <span className="ai-badge">AI 处理</span> : '查看详情 ↗'}
                     </button>
                   </div>
                 </article>
@@ -759,6 +801,8 @@ export default function App() {
           item={preview}
           onClose={() => setPreviewId(null)}
           onAction={act}
+          onClear={clearMarks}
+          clearing={clearing}
           busy={busy}
           pending={tasks.some(task => task.recordId === preview.id && ['queued','running'].includes(task.status))}
           error={error}

@@ -10,10 +10,10 @@ test('two chart actions queue without blocking; failures are visible without aut
   return route.fulfill({json:{ok:true,items:rows,next_cursor:null}});
  });
  await page.goto('./');await page.getByLabel('Admin Key',{exact:true}).fill('test-key');await page.getByRole('button',{name:'连接管理'}).click();
- await page.getByRole('button',{name:'查看 测试图1',exact:true}).click();await page.getByRole('button',{name:'审核上架',exact:true}).click();
+ await page.getByRole('button',{name:'查看 测试图1',exact:true}).click();await page.getByRole('button',{name:'发布',exact:true}).click();
  await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page.locator('.task-row.running')).toHaveCount(1);
- await page.getByRole('button',{name:'查看 测试图1',exact:true}).click();await expect(page.getByRole('button',{name:'审核上架',exact:true})).toBeDisabled();await page.getByRole('button',{name:'关闭详情',exact:true}).click();
- await page.getByRole('button',{name:'查看 测试图2',exact:true}).click();await page.getByRole('button',{name:'审核上架',exact:true}).click();await expect(page.locator('.task-row.queued')).toHaveCount(1);expect(writes).toHaveLength(1);
+ await page.getByRole('button',{name:'查看 测试图1',exact:true}).click();await expect(page.getByRole('button',{name:'发布',exact:true})).toBeDisabled();await page.getByRole('button',{name:'关闭详情',exact:true}).click();
+ await page.getByRole('button',{name:'查看 测试图2',exact:true}).click();await page.getByRole('button',{name:'发布',exact:true}).click();await expect(page.locator('.task-row.queued')).toHaveCount(1);expect(writes).toHaveLength(1);
  release();await expect(page.locator('.task-row.succeeded')).toHaveCount(1);await expect(page.locator('.task-row.failed')).toHaveCount(1);expect(writes).toHaveLength(2);
  await expect(page.locator('.task-row.failed')).toContainText('测试网络错误');await expect(page.getByRole('button',{name:'设置',exact:true})).toBeEnabled();
  await page.screenshot({path:'test-results/task-queue.png'});

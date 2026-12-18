@@ -58,8 +58,8 @@ export function createAdminClient(key, fetcher = fetch) {
     reviewSettings(body, signal) {
       return request('/admin/review-settings',{body,signal});
     },
-    review(id, signal) {
-      return request('/admin/review',{body:{id},signal});
+    clearMarks(markIds, signal) {
+      return request('/admin/clear-ai-marks',{body:{mark_ids:markIds},signal});
     },
     reviews(id, cursor, signal) {
       const params = new URLSearchParams({id:String(id)});

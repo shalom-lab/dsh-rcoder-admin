@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 
-export const states = {
-  queued: '等待审核', running: 'AI 审核中', published: 'AI 已上架', passed: 'AI 通过',
+const states = {
+  queued: '等待审核', running: 'AI 审核中', published: 'AI 已发布', passed: 'AI 通过',
   manual: '需人工复核', rejected: 'AI 已驳回', failed: '审核异常', human: '人工处理',
 }
-const actions = { edited: '修改信息', published: '上架', rejected: '驳回', pending: '退回待审' }
+const actions = { ai_mark_cleared:'清除 AI 标记', edited: '修改信息', published: '发布', rejected: '驳回', pending: '退回待审' }
 const labels = { static:'静态检查',code:'代码',privacy:'隐私',content:'内容',nickname:'昵称',metadata:'标题与分类' }
 const switches = {
-  AI_REVIEW_ENABLED:'自动审核新投稿', AI_AUTO_PUBLISH:'低风险自动上架',
-  AI_AUTO_OPTIMIZE_METADATA:'上架时优化标题、分类和标签', AI_AUTO_REJECT:'自动驳回高风险投稿',
+  AI_REVIEW_ENABLED:'自动审核新投稿', AI_AUTO_PUBLISH:'低风险自动发布',
+  AI_AUTO_OPTIMIZE_METADATA:'发布时优化标题、分类和标签', AI_AUTO_REJECT:'自动驳回高风险投稿',
 }
 
 export function ReviewSettings({ api, onClose }) {
@@ -59,12 +59,11 @@ export function ReviewSettings({ api, onClose }) {
 function fields(value) {
   return [value.title,value.category,...value.tags.map(tag=>'#'+tag)].join(' · ')
 }
-export function ReviewHistory({api,item,disabled,requestReview,dateLabel}) {
+export function ReviewHistory({api,item,dateLabel}) {
   const [rows,setRows]=useState([])
   const [busy,setBusy]=useState(false)
   const [next,setNext]=useState(null)
   const [error,setError]=useState('')
-  const pending=['running','queued'].includes(item.review_state)
   async function load(cursor=null){
     setBusy(true)
     setError('')
@@ -76,13 +75,10 @@ export function ReviewHistory({api,item,disabled,requestReview,dateLabel}) {
     finally{setBusy(false)}
   }
   return <details className="review-history" onToggle={e=>{if(e.currentTarget.open)void load()}}>
-    <summary>审核记录 <span>{states[item.review_state] || '暂无记录'}</span></summary>
+    <summary>审核记录</summary>
     <div className="review-body">
-      <div className="review-tools"><span>只审代码和文字 · 图片需人工查看</span>
-        <button type="button" disabled={disabled || pending || item.delete_pending===1} onClick={requestReview}>{pending?'已在队列中':'重新审核'}</button>
-      </div>
-      <small>{item.status==='pending'?'重新审核将按当前设置决定是否自动上架。':'重新审核只记录建议，不改变当前状态。'}</small>
-      {item.review_due>0 && item.review_state!=='running' && <p>预计重试时间 {dateLabel(new Date(item.review_due*1000).toISOString())}</p>}
+      <small>AI 只检查代码和文字，图片由管理员核查。</small>
+      {!busy && !error && !rows.length && <p>暂无审核记录</p>}
       {error && <p role="alert">{error}</p>}
       {rows.map(r=><article className="review-entry" key={r.id}>
         <div><strong>{r.reviewer==='human'?'管理员 · '+actions[r.decision]:r.reviewer==='rules'?'规则检查 · 需人工复核':states[r.decision]}</strong>
